@@ -215,10 +215,22 @@ def validate_run(run: dict, manifests: list[dict], consumption_log: Path | None 
     if not isinstance(run.get("code_commit"), str) or COMMIT_RE.fullmatch(run["code_commit"]) is None:
         if status != "historical_unknown" or run.get("code_commit") is not None:
             raise ValueError("code_commit must be a full Git object ID")
-    for field in ("base_checkpoint_sha256", "tokenizer_sha256"):
-        if status == "historical_unknown" and run.get(field) is None:
-            continue
-        hash_label(run.get(field), field)
+    init = run.get("initialization")
+    if init is not None:
+        if not isinstance(init, dict) or set(init) != {"type", "seed", "config_sha256", "initial_weights_sha256"} or init.get("type") != "random":
+            raise ValueError("random initialization must record exact config, seed and initialized weights digest")
+        if run.get("base_checkpoint_sha256") is not None:
+            raise ValueError("random initialization cannot also claim a base checkpoint")
+        seed = init["seed"]
+        if type(seed) is not int or seed < 0:
+            raise ValueError("random initialization seed must be a nonnegative integer")
+        hash_label(init["config_sha256"], "random initialization config_sha256")
+        if status == "completed" or init["initial_weights_sha256"] is not None:
+            hash_label(init["initial_weights_sha256"], "random initial weights digest")
+    elif status != "historical_unknown" or run.get("base_checkpoint_sha256") is not None:
+        hash_label(run.get("base_checkpoint_sha256"), "base_checkpoint_sha256")
+    if status != "historical_unknown" or run.get("tokenizer_sha256") is not None:
+        hash_label(run.get("tokenizer_sha256"), "tokenizer_sha256")
     refs = run.get("dataset_manifest_sha256")
     if not isinstance(refs, list) or not all(isinstance(v, str) for v in refs) or sorted(refs) != audit["selected_manifest_sha256"]:
         raise ValueError("run inputs do not match audited manifest hashes")

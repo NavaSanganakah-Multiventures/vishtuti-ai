@@ -38,6 +38,7 @@ This fails closed for duplicate canonical records or repeated/conflicting canoni
 
 A `vishtuti-training-run-v1` JSON record has:
 - `run_id`, `phase` (pretraining/midtraining/instruction/alignment/experiment), `status`, exact full `code_commit`, `base_checkpoint_sha256`, `tokenizer_sha256`, list of selected immutable `dataset_manifest_sha256`.
+- For a scratch model, set `base_checkpoint_sha256: null` with `initialization: {"type":"random","seed":42,"config_sha256":"...","initial_weights_sha256":null}`. An actual completed scratch run requires the hash of measured initialized tensor bytes; planned runs may leave it null. Never use a fictional base checkpoint digest.
 - planned: `consumption: {"status":"not_run"}`, no output checkpoint.
 - completed: actual trainer JSONL log (`{"record_id":"<canonical ID>","count":1}` per consumed presentation or aggregate event), its SHA-256 and presentation totals per unique ID under `consumption: {"status":"recorded","log_sha256":"...","presentations":[...]}`; exact `output_checkpoint_sha256`.
 - historical_unknown: `consumption: {"status":"unknown","reason":"..."}`, unknown hashes may be null; if no dataset manifests are known, empty refs and null record counts. Never write unsupported historical rows.

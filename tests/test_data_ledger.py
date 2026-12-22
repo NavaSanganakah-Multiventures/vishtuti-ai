@@ -114,6 +114,27 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"mismatch"):
             d.validate_run(r,m,log)
 
+    def test_random_init_planned_does_not_require_fake_checkpoint(self):
+        m=self.pair();r=self.make_run(m)
+        r.update(base_checkpoint_sha256=None, initialization={"type":"random","seed":42,
+            "config_sha256":"c"*64,"initial_weights_sha256":None})
+        self.assertEqual(d.validate_run(r,m)["status"],"planned")
+        r["base_checkpoint_sha256"]="a"*64
+        with self.assertRaisesRegex(ValueError,"also claim"):
+            d.validate_run(r,m)
+
+    def test_completed_random_init_requires_actual_initial_weights_hash(self):
+        m=self.pair();r=self.make_run(m);rid=m[0]["records"][0]["record_id"]
+        log=self.root/"log.jsonl";log.write_text(json.dumps({"record_id":rid,"count":1}))
+        r.update(base_checkpoint_sha256=None,initialization={"type":"random","seed":42,
+            "config_sha256":"c"*64,"initial_weights_sha256":None},status="completed",
+            output_checkpoint_sha256="d"*64,consumption={"status":"recorded",
+            "presentations":[{"record_id":rid,"count":1}],"log_sha256":d.sha_file(log)})
+        with self.assertRaisesRegex(ValueError,"initial weights digest"):
+            d.validate_run(r,m,log)
+        r["initialization"]["initial_weights_sha256"]="e"*64
+        self.assertEqual(d.validate_run(r,m,log)["status"],"completed")
+
     def test_completed_cannot_consume_eval(self):
         m=self.pair();r=self.make_run(m);rid=m[1]["records"][0]["record_id"]
         log=self.root/"log.jsonl";log.write_text(json.dumps({"record_id":rid,"count":1}))
