@@ -27,6 +27,16 @@ class FoundationEvaluationTests(unittest.TestCase):
         self.assertEqual(ev.trim_terminating_eos([3, 7], None), [3, 7])
         self.assertEqual(ev.trim_terminating_eos([3, 4], 7), [3, 4])
 
+    def test_generation_requires_termination_to_count_as_complete(self):
+        class FakeTokenizer:
+            def decode(self, ids, skip_special_tokens=False):
+                return "".join({1:"13", 2:"\n### END", 3:"extra"}[i] for i in ids)
+        tok = FakeTokenizer()
+        self.assertEqual(ev.decode_completion(tok, [1], 99, "legacy-v6"), ("13", False))
+        self.assertEqual(ev.decode_completion(tok, [1,99], 99, "legacy-v6"), ("13", True))
+        self.assertEqual(ev.decode_completion(tok, [1,2,3], 99, "legacy-v6"), ("13", True))
+        self.assertEqual(ev.decode_completion(tok, [1,2,3], 99, "plain-qa-hypothesis"), ("13\n### ENDextra", False))
+
     def test_checkpoint_file_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             p = Path(temp) / "f"

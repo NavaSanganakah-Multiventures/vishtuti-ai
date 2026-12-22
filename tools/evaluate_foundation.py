@@ -32,6 +32,18 @@ def trim_terminating_eos(ids: list[int], eos_token_id: int | list[int] | None) -
     return ids
 
 
+def decode_completion(tokenizer, ids: list[int], eos_token_id, style: str) -> tuple[str, bool]:
+    """A number at the length cap without EOS/known END is not a completed answer."""
+    trimmed = trim_terminating_eos(ids, eos_token_id)
+    terminated = len(trimmed) < len(ids)
+    answer = tokenizer.decode(trimmed, skip_special_tokens=False)
+    for marker in (STOP_MARKERS if style in {"saved-chat-template", "legacy-v6"} else ()):
+        if marker in answer:
+            answer = answer.split(marker, 1)[0]
+            terminated = True
+    return answer, terminated
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as file:
@@ -160,15 +172,14 @@ def evaluate(checkpoint: Path, manifest: Path, output: Path, *, split: str, styl
             y = model.generate(input_ids=x, attention_mask=torch.ones_like(x), do_sample=False,
                                max_new_tokens=max_new_tokens, repetition_penalty=1.1,
                                eos_token_id=model.config.eos_token_id, pad_token_id=model.config.pad_token_id)
-        generated = trim_terminating_eos(y[0, len(ids):].tolist(), model.config.eos_token_id)
-        answer = tokenizer.decode(generated, skip_special_tokens=False)
-        for marker in (STOP_MARKERS if style in {"saved-chat-template", "legacy-v6"} else ()):
-            if marker in answer:
-                answer = answer.split(marker, 1)[0]
+        answer, terminated = decode_completion(tokenizer, y[0, len(ids):].tolist(),
+                                               model.config.eos_token_id, style)
+        numeric_match = exact_number(answer, row["expected_integer"])
         evaluated.append({"group_id": row["group_id"], "operation": row["operation"],
                           "language": row["language"], "question": row["question"],
                           "expected": row["expected_integer"], "answer": answer,
-                          "exact": exact_number(answer, row["expected_integer"])})
+                          "terminated": terminated, "numeric_match": numeric_match,
+                          "exact": terminated and numeric_match})
     report = {"checkpoint": str(checkpoint), "checkpoint_sha256": {name: sha256_file(checkpoint / name)
               for name in ("config.json", "tokenizer.json", "model.safetensors")},
               "data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),

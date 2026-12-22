@@ -16,7 +16,7 @@ Before an experiment, verify exact tokenizer round-trip on every question/answer
 
 ## Local numeric benchmark
 
-The evaluator verifies the generated manifest hash, will not load a training split, requires an explicit prompt style, and reads only standard local Llama safetensors checkpoints. It compares whole-number answers exactly after ASCII/Devanagari digit normalization. Extra words, incorrect numbers and incomplete responses fail; a limited sample is only a diagnostic.
+The evaluator verifies the generated manifest hash, will not load a training split, requires an explicit prompt style, and reads only standard local Llama safetensors checkpoints. It compares whole-number answers exactly after ASCII/Devanagari digit normalization. Extra words, incorrect numbers and responses reaching the token cap without configured EOS or known END fail; a limited sample is only a diagnostic.
 
 ```sh
 python tools/evaluate_foundation.py --checkpoint /path/to/model/final-model \
