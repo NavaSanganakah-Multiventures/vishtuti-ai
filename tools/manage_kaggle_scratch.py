@@ -24,6 +24,9 @@ DATA_FILES = {
     "validation_manifest": "validation/manifest.json",
     "test_manifest": "test/manifest.json",
 }
+FLAT_DATA_FILES = {"train_data": "train.jsonl", "train_manifest": "train-manifest.json",
+                   "validation_data": "validation.jsonl", "validation_manifest": "validation-manifest.json",
+                   "test_manifest": "test-manifest.json"}
 MANIFEST_KEYS = ("train_manifest", "validation_manifest", "test_manifest")
 PROFILES = {"smoke", "starter", "medium", "large"}
 LENGTHS = {32, 64, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 200000}
@@ -78,8 +81,13 @@ def bundle_hash(root: Path) -> str:
     """Hash exact three manifest files in fixed logical-key order (not corpus data)."""
     values = {}
     base = root.resolve(strict=True)
+    layouts = [layout for layout in (DATA_FILES, FLAT_DATA_FILES)
+               if all((base / layout[key]).is_file() for key in MANIFEST_KEYS)]
+    if len(layouts) != 1:
+        raise ValueError("expected exactly one complete nested or flat dataset manifest layout")
+    layout = layouts[0]
     for key in MANIFEST_KEYS:
-        path = (base / DATA_FILES[key]).resolve(strict=True)
+        path = (base / layout[key]).resolve(strict=True)
         if not path.is_relative_to(base) or not path.is_file():
             raise ValueError("manifest path escapes dataset root")
         values[key] = sha256_bytes(path.read_bytes())
@@ -190,7 +198,11 @@ try:
             dataset_root = candidates.pop()
             if not dataset_root.is_relative_to(input_root.resolve()):
                 raise ValueError("approved Kaggle dataset mount escapes input root")
-            data_paths = {key: dataset_root / rel for key, rel in DATA_FILES.items()}
+            layouts = [layout for layout in (DATA_FILES, FLAT_DATA_FILES)
+                       if all((dataset_root / rel).is_file() for rel in layout.values())]
+            if len(layouts) != 1:
+                raise ValueError("expected exactly one complete nested or flat dataset layout")
+            data_paths = {key: dataset_root / rel for key, rel in layouts[0].items()}
             for key, path in data_paths.items():
                 if not path.resolve(strict=True).is_relative_to(dataset_root) or not path.is_file():
                     raise ValueError("dataset input path invalid")
@@ -230,6 +242,7 @@ def package(repo: Path, output: Path, request: dict) -> dict:
     program = ("REQUEST_JSON = " + repr(json.dumps(full_request, ensure_ascii=False, sort_keys=True)) + "\n"
                + "FILES_JSON = " + repr(json.dumps(files, sort_keys=True)) + "\n"
                + "DATA_FILES = " + repr(DATA_FILES) + "\n"
+               + "FLAT_DATA_FILES = " + repr(FLAT_DATA_FILES) + "\n"
                + "MANIFEST_KEYS = " + repr(MANIFEST_KEYS) + "\n" + BOOTSTRAP)
     compile(program, str(output / "kernel.py"), "exec")
     output.mkdir(parents=True, exist_ok=False)

@@ -1,0 +1,50 @@
+name: Scratch CPU runtime verification
+on:
+  pull_request:
+    paths:
+      - 'tools/scratch_model.py'
+      - 'tools/train_scratch.py'
+      - 'tools/data_ledger.py'
+      - 'configs/scratch_profiles.json'
+      - 'tests/test_scratch*.py'
+      - '.github/workflows/scratch-cpu-runtime.yml'
+      - 'requirements-scratch-ci.txt'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/scratch_model.py'
+      - 'tools/train_scratch.py'
+      - 'tools/data_ledger.py'
+      - 'configs/scratch_profiles.json'
+      - 'tests/test_scratch*.py'
+      - '.github/workflows/scratch-cpu-runtime.yml'
+      - 'requirements-scratch-ci.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scratch-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements-scratch-ci.txt
+            .github/workflows/scratch-cpu-runtime.yml
+      - name: Install verified CPU-only test runtime
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.16.0+cpu'
+          python -m pip install -r requirements-scratch-ci.txt
+      - name: Verify runtime and run scratch tests
+        run: |
+          python -c 'import torch, tokenizers, safetensors, numpy; assert not torch.cuda.is_available()'
+          python -m unittest discover -s tests -p 'test_scratch*.py' -v

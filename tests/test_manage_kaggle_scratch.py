@@ -109,6 +109,19 @@ class KaggleOrchestrationTests(unittest.TestCase):
         (self.root/m.DATA_FILES["train_manifest"]).write_text('{"changed":true}')
         self.assertNotEqual(m.bundle_hash(self.root),h)
 
+    def test_flat_and_nested_bundle_hashes_are_equal(self):
+        for key in m.MANIFEST_KEYS:
+            p=self.root/m.DATA_FILES[key];p.parent.mkdir(exist_ok=True);p.write_text('{"key":"'+key+'"}')
+        expected=m.bundle_hash(self.root)
+        flat=self.root/"flat";flat.mkdir()
+        for key in m.MANIFEST_KEYS:
+            (flat/m.FLAT_DATA_FILES[key]).write_bytes((self.root/m.DATA_FILES[key]).read_bytes())
+        self.assertEqual(m.bundle_hash(flat),expected)
+        for key in m.MANIFEST_KEYS:
+            (self.root/m.FLAT_DATA_FILES[key]).write_bytes((flat/m.FLAT_DATA_FILES[key]).read_bytes())
+        with self.assertRaisesRegex(ValueError,"exactly one"):
+            m.bundle_hash(self.root)
+
     def test_collection_narrow_status_and_unverified_output_rejected(self):
         ref="navasanganakah/vishtuti-scratch-12345"
         cmd=m.collect_command("navasanganakah",ref,self.root)
