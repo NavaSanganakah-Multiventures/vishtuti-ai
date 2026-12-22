@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-SOURCE_FILES = ("tools/train_scratch.py", "tools/scratch_model.py",
+SOURCE_FILES = ("tools/train_scratch.py", "tools/scratch_model.py", "tools/scratch_resume.py",
                 "tools/data_ledger.py", "configs/scratch_profiles.json")
 DATA_FILES = {
     "train_data": "train/train.jsonl",
