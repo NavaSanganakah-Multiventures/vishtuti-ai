@@ -14,7 +14,7 @@ python tools/migrate_tokenizer.py --checkpoint /path/to/extracted-checkpoint
 The directory must contain `config.json`, `tokenizer.json`,
 `tokenizer_config.json` and `model.safetensors`. The tool reads only the
 safetensors header, validates model configuration, exact parameter count
-124,668,672, both 32,000 × 768 matrices and their file extents, and the known
+124,668,672, both 32,000 × 768 matrices and every tensor's contiguous, non-overlapping file extent, and the known
 special IDs/BPE vocabulary. It refuses mismatched lineage rather than guessing.
 No weight bytes are loaded or hashed; the report labels the header hash scope.
 
@@ -53,5 +53,5 @@ python -m unittest discover -s tests -p 'test_tokenizer_migration.py' -v
 ```
 
 The fixtures verify shape/ID checks, append-only semantics, malformed headers,
-path safeguards and no-write default. They do not train or evaluate model
+path safeguards, malformed tokenizer metadata, full data extents and no-write default. They do not train or evaluate model
 answers.

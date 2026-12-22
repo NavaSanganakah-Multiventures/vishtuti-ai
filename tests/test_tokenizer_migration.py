@@ -36,14 +36,17 @@ def model_fixture():
               "pad_token_id": 1, "eos_token_id": 0}
     matrix_elements = 32000 * 768
     nbytes = matrix_elements * 4
+    rest = migration.EXPECTED_PARAMS - 2 * matrix_elements
+    total_data_size = 2*nbytes + rest*4
     header = {
         migration.MATRIX_NAMES[0]: {"shape": [32000, 768], "dtype": "F32",
                                     "data_offsets": [0, nbytes]},
         migration.MATRIX_NAMES[1]: {"shape": [32000, 768], "dtype": "F32",
                                     "data_offsets": [nbytes, 2 * nbytes]},
-        "fixture.rest": {"shape": [migration.EXPECTED_PARAMS - 2 * matrix_elements]},
+        "fixture.rest": {"shape": [rest], "dtype": "F32",
+                         "data_offsets": [2*nbytes, total_data_size]},
     }
-    return config, header, 2*nbytes
+    return config, header, total_data_size
 
 
 class MigrationTests(unittest.TestCase):
@@ -104,6 +107,34 @@ class MigrationTests(unittest.TestCase):
         config["max_position_embeddings"] = 2048
         with self.assertRaisesRegex(ValueError, "max_position_embeddings"):
             migration.validate_model(config, header, size)
+
+    def test_reject_overlapping_matrix_extents(self):
+        config, header, size = model_fixture()
+        header["lm_head.weight"]["data_offsets"] = header["model.embed_tokens.weight"]["data_offsets"]
+        with self.assertRaisesRegex(ValueError, "Overlapping"):
+            migration.validate_model(config, header, size)
+
+    def test_reject_incomplete_nonmatrix_extent(self):
+        config, header, size = model_fixture()
+        del header["fixture.rest"]["data_offsets"]
+        with self.assertRaisesRegex(ValueError, "offsets"):
+            migration.validate_model(config, header, size)
+        config, header, size = model_fixture()
+        header["fixture.rest"]["data_offsets"][1] += 4
+        with self.assertRaisesRegex(ValueError, "extent"):
+            migration.validate_model(config, header, size)
+        config, header, size = model_fixture()
+        with self.assertRaisesRegex(ValueError, "full data"):
+            migration.validate_model(config, header, size + 4)
+
+    def test_malformed_tokenizer_objects_refused_cleanly(self):
+        for key, value in [("decoder", "ByteLevel"), ("model", []),
+                           ("pre_tokenizer", "ByteLevel"), ("added_tokens", [{}]),
+                           ("added_tokens", "bad")]:
+            old = tokenizer_fixture()
+            old[key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                migration.build_tokenizer_candidate(old, {})
 
     def test_header_only_parser(self):
         raw = json.dumps({"x": {"shape": [1]}}).encode()

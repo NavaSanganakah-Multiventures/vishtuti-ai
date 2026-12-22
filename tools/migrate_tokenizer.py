@@ -64,38 +64,58 @@ def validate_model(config, header, data_size):
     if config.get("eos_token_id") != 0 or config.get("pad_token_id") != 1:
         raise ValueError("Unexpected configured EOS/PAD IDs")
     for name in MATRIX_NAMES:
-        tensor = header.get(name, {})
-        shape = tensor.get("shape")
-        if shape != [BASE_VOCAB, HIDDEN_SIZE]:
-            raise ValueError(f"Unexpected embedding/output shape: {name}: {shape}")
-        bytes_per_element = {"F32": 4, "F16": 2, "BF16": 2}.get(tensor.get("dtype"))
-        if bytes_per_element is None:
-            raise ValueError(f"Unsupported matrix dtype: {name}")
-        offsets = tensor.get("data_offsets")
-        if (not isinstance(offsets, list) or len(offsets) != 2 or
-                any(type(x) is not int for x in offsets)):
-            raise ValueError(f"Invalid matrix offsets: {name}")
-        start, end = offsets
-        if not 0 <= start < end <= data_size or end - start != math.prod(shape) * bytes_per_element:
-            raise ValueError(f"Matrix extent does not match shape/file: {name}")
+        tensor = header.get(name)
+        if not isinstance(tensor, dict) or tensor.get("shape") != [BASE_VOCAB, HIDDEN_SIZE]:
+            raise ValueError(f"Unexpected embedding/output shape: {name}")
+
     count = 0
+    extents = []
     for name, tensor in header.items():
         if name == "__metadata__":
             continue
+        if not isinstance(tensor, dict):
+            raise ValueError(f"Invalid tensor metadata: {name}")
         shape = tensor.get("shape")
         if not isinstance(shape, list) or any(type(x) is not int or x < 1 for x in shape):
             raise ValueError(f"Invalid tensor shape: {name}")
-        count += math.prod(shape)
+        # The five audited checkpoints contain float matrices/tensors only.
+        elements = math.prod(shape)
+        bytes_per_element = {"F32": 4, "F16": 2, "BF16": 2}.get(tensor.get("dtype"))
+        if bytes_per_element is None:
+            raise ValueError(f"Unsupported tensor dtype: {name}")
+        offsets = tensor.get("data_offsets")
+        if (not isinstance(offsets, list) or len(offsets) != 2 or
+                any(type(x) is not int for x in offsets)):
+            raise ValueError(f"Invalid tensor offsets: {name}")
+        start, end = offsets
+        if not 0 <= start < end <= data_size or end - start != elements * bytes_per_element:
+            raise ValueError(f"Tensor extent does not match shape/file: {name}")
+        extents.append((start, end, name))
+        count += elements
+    # Safetensors data must be packed contiguously; reject aliases, gaps and
+    # trailing data. This validates header extents, not the tensor contents.
+    cursor = 0
+    for start, end, name in sorted(extents):
+        if start != cursor:
+            raise ValueError(f"Overlapping or non-contiguous tensor extent: {name}")
+        cursor = end
+    if cursor != data_size:
+        raise ValueError("Tensor extents do not cover the full data section")
     if count != EXPECTED_PARAMS:
         raise ValueError(f"Unexpected parameter count: {count}")
     return count
 
 
 def build_tokenizer_candidate(tokenizer, tokenizer_config):
-    model = tokenizer.get("model", {})
+    if not isinstance(tokenizer, dict) or not isinstance(tokenizer_config, dict):
+        raise ValueError("Tokenizer and tokenizer config must be objects")
+    model = tokenizer.get("model")
+    if not isinstance(model, dict):
+        raise ValueError("Tokenizer model must be an object")
     if model.get("type") != "BPE" or model.get("unk_token") is not None or model.get("byte_fallback"):
         raise ValueError("Expected the known no-fallback BPE tokenizer")
-    if tokenizer.get("pre_tokenizer", {}).get("type") != "ByteLevel":
+    pre_tokenizer = tokenizer.get("pre_tokenizer")
+    if not isinstance(pre_tokenizer, dict) or pre_tokenizer.get("type") != "ByteLevel":
         raise ValueError("Unexpected tokenizer pre-tokenizer")
     vocab, merges = model.get("vocab"), model.get("merges")
     if not isinstance(vocab, dict) or len(vocab) != BASE_VOCAB or not isinstance(merges, list):
@@ -105,11 +125,15 @@ def build_tokenizer_candidate(tokenizer, tokenizer_config):
     for index, name in enumerate(SPECIALS):
         if vocab.get(name) != index:
             raise ValueError(f"Unexpected special token ID: {name}")
-    for token in tokenizer.get("added_tokens", []):
-        if vocab.get(token.get("content")) != token.get("id"):
+    added_tokens = tokenizer.get("added_tokens", [])
+    if not isinstance(added_tokens, list):
+        raise ValueError("Added tokens must be a list")
+    for token in added_tokens:
+        if (not isinstance(token, dict) or not isinstance(token.get("content"), str)
+                or type(token.get("id")) is not int or vocab.get(token["content"]) != token["id"]):
             raise ValueError("Added token ID conflicts with vocabulary")
     decoder = tokenizer.get("decoder")
-    if decoder is not None and decoder.get("type") != "ByteLevel":
+    if decoder is not None and (not isinstance(decoder, dict) or decoder.get("type") != "ByteLevel"):
         raise ValueError("Unexpected existing decoder")
     missing = [(byte, char) for byte, char in bytelevel_map().items() if char not in vocab]
     if len(missing) != MISSING_BYTES:
