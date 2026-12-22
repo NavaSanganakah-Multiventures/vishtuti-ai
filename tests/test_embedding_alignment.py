@@ -25,6 +25,20 @@ class AlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "content/shape/dtype"):
             alignment.require_same_signature(old, {"a": {**old["a"], "sha256": "changed"}})
 
+    def test_logit_digest_rejects_signed_zero_difference(self):
+        # torch.equal considers -0.0 and +0.0 equal; use actual byte fingerprints.
+        import hashlib
+        import struct
+        mock_signatures = [
+            {"shape": [1], "dtype": "float32", "sha256": hashlib.sha256(struct.pack("<f", 0.0)).hexdigest()},
+            {"shape": [1], "dtype": "float32", "sha256": hashlib.sha256(struct.pack("<f", -0.0)).hexdigest()},
+        ]
+        with patch.object(alignment, "digest_tensor", side_effect=mock_signatures):
+            with self.assertRaisesRegex(ValueError, "not bit-exact"):
+                alignment.require_exact_logit_bytes(object(), object(), None, 0.0)
+        with patch.object(alignment, "digest_tensor", return_value=mock_signatures[0]):
+            alignment.require_exact_logit_bytes(object(), object(), None, 0.0)
+
     def test_aggregate_signature_is_order_independent(self):
         self.assertEqual(alignment.aggregate_signature({"a": 1, "b": 2}),
                          alignment.aggregate_signature({"b": 2, "a": 1}))

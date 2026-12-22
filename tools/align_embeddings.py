@@ -56,6 +56,11 @@ def require_same_signature(expected, actual):
         raise ValueError(f"Original tensor content/shape/dtype changed: {changed[:5]}")
 
 
+def require_exact_logit_bytes(before, after, torch, max_difference):
+    if digest_tensor(before, torch) != digest_tensor(after, torch):
+        raise ValueError(f"Old vocabulary logits are not bit-exact for probe; max abs diff={max_difference}")
+
+
 def aggregate_signature(signature):
     return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
 
@@ -135,8 +140,8 @@ def run_alignment(source, candidate_tokenizer):
                 raise ValueError("Aligned model probe contains nonfinite logits")
             difference = (after.float() - before.float()).abs().max().item()
             differences.append(difference)
-            if not torch.equal(after, before):
-                raise ValueError(f"Old vocabulary logits are not bit-exact for probe; max abs diff={difference}")
+            # Numeric equality alone treats +0.0 and -0.0 as equal.
+            require_exact_logit_bytes(before, after, torch, difference)
     evidence = {
         "original_tensor_sha256": aggregate_signature(original),
         "original_tensor_count": len(original),
