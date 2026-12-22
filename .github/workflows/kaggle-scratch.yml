@@ -17,7 +17,7 @@ on:
       max_length:
         description: "Actual training length, not claimed context quality"
         type: choice
-        options: ['512', '1024', '2048', '4096', '8192', '16384', '32768', '65536', '131072', '200000']
+        options: ['32', '64', '512', '1024', '2048', '4096', '8192', '16384', '32768', '65536', '131072', '200000']
         default: '512'
         required: true
       dataset_ref:
@@ -151,6 +151,7 @@ jobs:
           path: |
             kaggle-scratch-package/run-request.json
             kaggle-scratch-package/kernel-metadata.json
+            kaggle-scratch-package/preflight-report.json
             kaggle-status-output/verified-status.json
           if-no-files-found: ignore
           retention-days: 30

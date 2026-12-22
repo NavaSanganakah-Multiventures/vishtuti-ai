@@ -55,6 +55,27 @@ class KaggleOrchestrationTests(unittest.TestCase):
         self.assertIn("NvidiaTeslaT4",cmd)
         self.assertNotIn("--no-run",cmd)
 
+    def test_smoke_cap_and_initial_submission_stage(self):
+        self.assertEqual(self.request(profile="smoke",max_length=32)["actual_training_length"],32)
+        with self.assertRaisesRegex(ValueError,"smoke"):
+            self.request(profile="smoke",max_length=512)
+        with self.assertRaisesRegex(ValueError,"initial scratch"):
+            self.request(mode="submit",max_length=4096,confirm_submit=True,dataset_ref="owner/corpus",
+                         manifests_sha256="b"*64,max_steps=1)
+
+    def test_over_budget_submit_fails_before_kaggle(self):
+        request=self.request(mode="submit",confirm_submit=True,dataset_ref="owner/corpus",manifests_sha256="b"*64,
+                             max_steps=1)
+        report={"mode":"dry-run","profile":"starter","model_allocated":False,
+                "estimate":{"configured_max_positions":200000,"actual_stage_length":1024,
+                            "optimizer":"adafactor","fits_device_budget":False,"fits_host_budget":True}}
+        with self.assertRaisesRegex(ValueError,"over-budget"):
+            m.validate_preflight(report,request)
+        m.validate_preflight(report,self.request())
+        report["estimate"]["actual_stage_length"]=512
+        with self.assertRaisesRegex(ValueError,"does not match"):
+            m.validate_preflight(report,self.request())
+
     def test_bound_gpu_resources_and_reject_bad_refs(self):
         for flags in ({"owner":"../../x"}, {"run_id":"1;whoami"}, {"commit":"main"},
                       {"max_length":999}, {"memory_budget_gib":32}, {"timeout_seconds":999999}):
@@ -92,12 +113,15 @@ class KaggleOrchestrationTests(unittest.TestCase):
         ref="navasanganakah/vishtuti-scratch-12345"
         cmd=m.collect_command("navasanganakah",ref,self.root)
         self.assertEqual(cmd[-1],m.STATUS_FILE_PATTERN)
-        (self.root/"KAGGLE_RUN_REQUEST.json").write_text(json.dumps({"schema":"vishtuti-kaggle-request-v1","kernel_ref":ref,"source_commit":"a"*40}))
+        (self.root/"KAGGLE_RUN_REQUEST.json").write_text(json.dumps({"schema":"vishtuti-kaggle-request-v1","kernel_ref":ref,"source_commit":"a"*40,"training_requested":True}))
         (self.root/"KAGGLE_RUN_STATUS.json").write_text(json.dumps({"schema":"vishtuti-kaggle-status-v1","kernel_ref":ref,"source_commit":"a"*40,
-            "state":"completed_candidate_not_promoted","production_approved":False,"untrusted":"DO NOT RE-SHARE"}))
+            "state":"completed_candidate_not_promoted","training_requested":True,"production_approved":False,"untrusted":"DO NOT RE-SHARE"}))
         m.validate_collected("navasanganakah",ref,self.root)
         self.assertNotIn("DO NOT RE-SHARE",(self.root/"verified-status.json").read_text())
-        s=json.loads((self.root/"KAGGLE_RUN_STATUS.json").read_text());s["production_approved"]=True
+        s=json.loads((self.root/"KAGGLE_RUN_STATUS.json").read_text());s["state"]="dry_run_completed"
+        (self.root/"KAGGLE_RUN_STATUS.json").write_text(json.dumps(s))
+        with self.assertRaisesRegex(ValueError,"contradicts"):m.validate_collected("navasanganakah",ref,self.root)
+        s["production_approved"]=True
         (self.root/"KAGGLE_RUN_STATUS.json").write_text(json.dumps(s))
         with self.assertRaises(ValueError):m.validate_collected("navasanganakah",ref,self.root)
 
@@ -106,6 +130,9 @@ class KaggleOrchestrationTests(unittest.TestCase):
         env = {"GITHUB_REF":"refs/heads/main","GITHUB_RUN_ID":"1357","GITHUB_SHA":"a"*40,
                "OPERATION":"plan","PROFILE":"large","OPTIMIZER":"adafactor","MAX_LENGTH":"512"}
         with patch.dict(os.environ, env, clear=True), patch.object(Path,"cwd",return_value=repo), patch.object(m.subprocess,"run") as run:
+            run.return_value.stdout=json.dumps({"mode":"dry-run","profile":"large","model_allocated":False,
+                "estimate":{"configured_max_positions":200000,"actual_stage_length":512,
+                            "optimizer":"adafactor","fits_device_budget":True,"fits_host_budget":True}})
             m.workflow()
             self.assertEqual(run.call_count,1)
             args=run.call_args.args[0]

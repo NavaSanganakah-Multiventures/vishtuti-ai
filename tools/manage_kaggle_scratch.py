@@ -26,7 +26,7 @@ DATA_FILES = {
 }
 MANIFEST_KEYS = ("train_manifest", "validation_manifest", "test_manifest")
 PROFILES = {"smoke", "starter", "medium", "large"}
-LENGTHS = {512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 200000}
+LENGTHS = {32, 64, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 200000}
 ACCELERATORS = {"NvidiaTeslaT4"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{1,49}")
 HEX_RE = re.compile(r"[0-9a-f]{64}")
@@ -96,6 +96,8 @@ def make_request(*, owner: str, run_id: str, commit: str, profile: str, max_leng
         raise ValueError("invalid package mode")
     if profile not in PROFILES or type(max_length) is not int or max_length not in LENGTHS:
         raise ValueError("unsupported profile or training-length stage")
+    if (profile == "smoke" and max_length > 64) or (profile != "smoke" and max_length < 512):
+        raise ValueError("smoke supports 32/64; other profiles start at 512")
     if optimizer not in {"adamw", "adafactor"}:
         raise ValueError("unsupported optimizer")
     if type(memory_budget_gib) is not int or not 1 <= memory_budget_gib <= 16:
@@ -107,6 +109,8 @@ def make_request(*, owner: str, run_id: str, commit: str, profile: str, max_leng
         require_match(HEX_RE, manifests_sha256, "three-manifest bundle SHA-256")
     training = mode == "submit"
     if training:
+        if max_length > 2048:
+            raise ValueError("initial scratch submission is limited to 2048; use verified continuation for longer stages")
         if confirm_submit is not True or run_attempt != 1:
             raise ValueError("submit requires explicit confirmation and a fresh dispatch, not a retry")
         if not dataset_ref or not manifests_sha256:
@@ -284,8 +288,12 @@ def validate_collected(owner: str, ref: str, dest: Path) -> None:
         raise ValueError("collected source commit mismatch")
     if status.get("production_approved") is not False:
         raise ValueError("candidate status incorrectly implies production approval")
-    if status.get("state") not in {"completed_candidate_not_promoted", "dry_run_completed", "failed"}:
-        raise ValueError("unexpected remote state")
+    requested = request.get("training_requested")
+    if type(requested) is not bool or type(status.get("training_requested")) is not bool or status["training_requested"] != requested:
+        raise ValueError("remote training_requested does not match request")
+    expected_state = "completed_candidate_not_promoted" if requested else "dry_run_completed"
+    if status.get("state") not in {expected_state, "failed"}:
+        raise ValueError("remote state contradicts training request")
     # Only emit safe, validated status metadata; remote files are not automatically re-shared.
     safe = {"kernel_ref": ref, "source_commit": request["source_commit"], "state": status["state"],
             "production_approved": False}
@@ -300,6 +308,22 @@ def active_refs(registry: Path, owner: str) -> list[str]:
     if len(set(refs)) != len(refs):
         raise ValueError("duplicate active kernel")
     return refs
+
+
+def validate_preflight(report: dict, request: dict) -> None:
+    """Require real estimate semantics, not just a successful dry-run exit code."""
+    if not isinstance(report, dict) or report.get("mode") != "dry-run" or report.get("profile") != request["profile"]:
+        raise ValueError("unexpected scratch preflight report")
+    est = report.get("estimate")
+    if not isinstance(est, dict) or est.get("configured_max_positions") != request["target_context"] or est.get("actual_stage_length") != request["actual_training_length"] or est.get("optimizer") != request["optimizer"]:
+        raise ValueError("scratch preflight report does not match request")
+    for key in ("fits_device_budget", "fits_host_budget"):
+        if type(est.get(key)) is not bool:
+            raise ValueError("scratch preflight omitted resource result")
+    if report.get("model_allocated") is not False:
+        raise ValueError("preflight was not offline estimation")
+    if request["training_requested"] and not (est["fits_device_budget"] and est["fits_host_budget"]):
+        raise ValueError("resource preflight refuses over-budget Kaggle submission")
 
 
 def workflow():
@@ -335,12 +359,18 @@ def workflow():
                            confirm_submit=env.get("CONFIRM_SUBMIT", "").lower() == "true",
                            run_attempt=int(env.get("GITHUB_RUN_ATTEMPT", "1")))
     # Run the reviewed model/resource preflight before packaging or any remote submission.
-    subprocess.run([sys.executable, str(repo / "tools/train_scratch.py"),
-                    "--profile", request["profile"], "--max-length", str(request["actual_training_length"]),
-                    "--memory-budget-gib", str(request["memory_budget_gib"]), "--optimizer", request["optimizer"]],
-                   cwd=repo, check=True)
+    estimate = subprocess.run([sys.executable, str(repo / "tools/train_scratch.py"),
+                              "--profile", request["profile"], "--max-length", str(request["actual_training_length"]),
+                              "--memory-budget-gib", str(request["memory_budget_gib"]), "--optimizer", request["optimizer"]],
+                             cwd=repo, check=True, capture_output=True, text=True)
+    report = json.loads(estimate.stdout)
+    # Plans may report a budget mismatch; a GPU submit must never proceed.
+    validate_preflight(report, request)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    request["preflight_sha256"] = sha256_bytes(canonical(report))
     bundle = repo / "kaggle-scratch-package"
     generated = package(repo, bundle, request)
+    (bundle / "preflight-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"kernel_ref": generated["kernel_ref"], "mode": mode,
                       "source_commit": generated["source_commit"], "training_requested": generated["training_requested"]}))
     if mode != "plan":
