@@ -151,3 +151,49 @@ base `v2.1-pure` को और बिगाड़ दिया। ज़्य�
 curated, विविध, स्वच्छ data ही चलेगा, या base बदलकर पहले
 उसकी असली क्षमता मापनी होगी। **v6.1 भी LIVE नहीं होगा**;
 उत्पादन हमेशा `vishtuti-v2.1-pure`।
+
+
+## 7. v6.2 candidate — proposed correction (not trained or released)
+
+The legacy filename `vishtuti-v6.0-training.py` remains the Kaggle entry
+point; its next experiment is named `vishtuti-v6.2-candidate`, not v6.0/v6.1.
+The historical run log above is unchanged.
+
+- Training and inference build the same single-turn system/user/assistant
+  prompt. The saved tokenizer includes the matching generation chat template.
+  It deliberately rejects unsupported multi-turn inputs. The student template
+  is not the teacher template, and this change does not prove the format of
+  already published v2.1/v5/v6 checkpoints.
+- Prompt/padding tokens are masked; the entire answer, END marker and EOS are
+  supervised. Samples that cannot fit the real model context are skipped, not
+  silently truncated. Exact encode/decode roundtrip is mandatory for the
+  prompt and answer, so dropped characters (including code syntax) are rejected;
+  the candidate reports separate rejection counts. Its saved tokenizer limit is
+  the actual model context rather than the unlimited tokenizer sentinel.
+  Legacy tokenizer-side truncation is disabled before exact context checks,
+  both for training and smoke inference.
+  No context expansion or layer copying is performed.
+- Exact normalized question-answer duplicates are removed. Normalized question
+  groups are split deterministically into training and held-out rows. Both
+  partitions must contain distinct usable source question groups, with exact
+  replay duplicates not counted as new source data; otherwise training stops.
+  Source row counts are included in the evaluation report. The
+  reported held-out loss is a diagnostic, not a capability score; paraphrases,
+  shared passages and pretraining overlap may still exist.
+- The eight familiar smoke questions include training/replay examples, so they
+  are **not** an independent held-out correctness benchmark. A smoke prompt
+  failing exact token roundtrip is recorded as incompatible, not fed to the model.
+  Inspect the
+  candidate's answers separately before any release.
+- The candidate archive, held-out `evaluation.json` and `smoke_answers.json`
+  remain in Kaggle output for review. Contrary to older experimental upload
+  behaviour, the candidate script does **not** write to R2 automatically;
+  the production checkpoint and historical versions remain untouched.
+  Review real outputs and approve a separate publication step first.
+- Run `python -m unittest discover -s tests -v` offline. The tests exercise
+  the actual source helpers with a toy tokenizer, not actual model weights.
+  The real tokenizer checks its own template against the canonical training
+  prompt before any future candidate training.
+
+No GPU run, model quality result or R2 publication is implied by these code
+changes.

@@ -1,5 +1,5 @@
 # ============================================================
-# VISHTUTI-PRAGYA v6.0-PURE - COMPLETE TRAINING SCRIPT
+# VISHTUTI-PRAGYA v6.2-CANDIDATE - TRAINING SCRIPT (legacy filename for Kaggle)
 # Kaggle kernel (script) के रूप में चलाने के लिए।
 # Command: kaggle kernels push -p kaggle/ --accelerator NvidiaTeslaT4
 #          (पहले सिर्फ़ save करने के लिए: --no-run जोड़ें)
@@ -26,6 +26,139 @@ import zipfile
 import urllib.request
 
 import torch
+
+# The candidate's single-turn format is defined once and reused by training
+# and inference. Keep this block self-contained for the Kaggle script runner.
+SYSTEM_PROMPT = (
+    "आप विष्टुति-प्रज्ञा (Vishtuti-Pragya) हैं—भारत में स्क्रैच से निर्मित एक "
+    "Sovereign AI मॉडल, जिसे Acharya Pandit Dheerendra Tripathi द्वारा "
+    "NAVASANGANAKAH MULTIVENTURES (OPC) PRIVATE LIMITED में विकसित किया गया है। "
+    "उत्तर स्पष्ट, संक्षिप्त और प्रमाण-आधारित दें। पर्याप्त जानकारी न हो तो स्पष्ट कहें।"
+)
+END_MARKER = "\n### END"
+
+
+def render_prompt(question):
+    return f"### SYSTEM:\n{SYSTEM_PROMPT}\n### USER:\n{question}\n### ASSISTANT:\n"
+
+
+# Jinja uses explicit newline escapes to match render_prompt byte-for-byte.
+# Only single-turn exchanges are supported: multi-turn was not trained.
+CHAT_TEMPLATE = (
+    "{% if messages|length == 1 and messages[0]['role'] == 'user' %}"
+    "{{ '### SYSTEM:\\n' + " + repr(SYSTEM_PROMPT) +
+    " + '\\n### USER:\\n' + messages[0]['content'] + '\\n### ASSISTANT:\\n' }}"
+    "{% else %}{{ raise_exception('Vishtuti v6.2 supports a single user message; "
+    "the system prompt is built in.') }}{% endif %}"
+)
+
+
+def normalized_question(text):
+    import unicodedata
+    return " ".join(unicodedata.normalize("NFC", text).split()).casefold()
+
+
+def has_role_marker(text):
+    return any(line.lstrip().startswith(("### SYSTEM:", "### USER:", "### ASSISTANT:", "### END"))
+               for line in text.splitlines())
+
+
+def exact_token_ids(text, tokenizer):
+    """Return IDs only if the shipped tokenizer preserves every character."""
+    ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+    decoded = tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+    return ids if decoded == text else None
+
+
+def encode_example(question, answer, tokenizer, max_length, rejected=None):
+    """Reject incompatible examples; never silently drop characters or truncate END."""
+    def reject(reason):
+        if rejected is not None:
+            rejected[reason] = rejected.get(reason, 0) + 1
+        return None
+
+    if not question.strip() or not answer.strip() or has_role_marker(question) or has_role_marker(answer):
+        return reject("invalid")
+    prompt_ids = exact_token_ids(render_prompt(question), tokenizer)
+    completion_ids = exact_token_ids(answer + END_MARKER, tokenizer)
+    if prompt_ids is None or completion_ids is None:
+        return reject("roundtrip")
+    if tokenizer.eos_token_id is None:
+        raise ValueError("Tokenizer requires an EOS token")
+    completion_ids = completion_ids + [tokenizer.eos_token_id]
+    if len(prompt_ids) + len(completion_ids) > max_length:
+        return reject("overlong")
+    ids = prompt_ids + completion_ids
+    padding = max_length - len(ids)
+    return {
+        "input_ids": ids + [tokenizer.pad_token_id] * padding,
+        "attention_mask": [1] * len(ids) + [0] * padding,
+        "labels": [-100] * len(prompt_ids) + completion_ids + [-100] * padding,
+    }
+
+
+def split_features(source_samples, tokenizer, max_length, seed=42, *, replay_samples=()):
+    """Keep normalized question groups apart and require source rows on both sides.
+
+    Replay is processed first: an identical source/replay pair cannot masquerade
+    as new evidence. Tags are kept only during splitting, not passed to Trainer.
+    """
+    groups = {}
+    seen = set()
+    rejected = {"duplicate": 0, "invalid": 0, "roundtrip": 0, "overlong": 0}
+    for samples, is_source in ((replay_samples, False), (source_samples, True)):
+        for question, answer in samples:
+            # Preserve row text (including coding indentation) for tokenization.
+            # Normalize question only for grouping; keep answers verbatim.
+            key = (normalized_question(question), answer)
+            if key in seen:
+                rejected["duplicate"] += 1
+                continue
+            features = encode_example(question, answer, tokenizer, max_length, rejected)
+            if features is None:
+                continue
+            seen.add(key)
+            groups.setdefault(key[0], []).append((features, is_source))
+    keys = sorted(groups)
+    source_keys = {key for key, rows in groups.items() if any(is_source for _, is_source in rows)}
+    if len(source_keys) < 2:
+        raise ValueError("Need at least two usable distinct source question groups for train and held-out; "
+                         f"rejected rows={rejected}")
+    import random as split_random
+    split_random.Random(seed).shuffle(keys)
+    held_count = max(1, len(keys) // 10)
+    # Reserve one source group for training and one for evaluation. Fill any
+    # extra held-out slots from the shuffled remaining groups.
+    shuffled_source = [key for key in keys if key in source_keys]
+    held_keys = {shuffled_source[0]}
+    train_reserved = shuffled_source[1]
+    for key in keys:
+        if len(held_keys) >= held_count:
+            break
+        if key != train_reserved:
+            held_keys.add(key)
+    train = [(row, is_source) for key in keys if key not in held_keys for row, is_source in groups[key]]
+    held = [(row, is_source) for key in keys if key in held_keys for row, is_source in groups[key]]
+    provenance = {"train_source_rows": sum(is_source for _, is_source in train),
+                  "held_out_source_rows": sum(is_source for _, is_source in held)}
+    if not all(provenance.values()):
+        raise ValueError("Both partitions must contain usable source Q&A; refusing replay-only training/evaluation")
+    provenance["rejected_rows"] = rejected
+    return [row for row, _ in train], [row for row, _ in held], sum(rejected.values()), provenance
+
+
+def safe_context_length(model, tokenizer, cap=2048):
+    """Never enlarge the loaded model's context window."""
+    limits = [cap, int(model.config.max_position_embeddings)]
+    token_limit = tokenizer.model_max_length
+    if isinstance(token_limit, int) and token_limit > 0:
+        limits.append(token_limit)
+    limit = min(limits)
+    if limit < 2:
+        raise ValueError("Invalid model context window")
+    return limit
+
+
 
 # --- Kaggle image में torch/transformers/datasets पहले से होते हैं।
 # --- यहाँ सिर्फ़ boto3 (R2/S3) की जाँच — कोई system-package install नहीं। ---
@@ -133,7 +266,6 @@ def find_final_model_dir():
     for cand in [
         "./vishtuti-v2.1-pure/final-model",
         "./final-model",
-        "./vishtuti-v6.0-pure/final-model",
     ]:
         if os.path.exists(os.path.join(cand, "config.json")):
             return cand
@@ -540,7 +672,6 @@ replay = [
 ]
 
 all_samples = replay + qa_samples
-random.shuffle(all_samples)
 
 print(f"\n📊 कुल ट्रेनिंग उदाहरण: {len(all_samples)}")
 print(f"   - पुराने संवाद (replay): {len(replay)}")
@@ -567,51 +698,43 @@ from tokenizers import decoders
 from datasets import Dataset
 
 SRC_DIR = BASE_MODEL_DIR
-OUT_DIR = "./vishtuti-v6.1-pure"
-R2_DEST_KEY = "models/vishtuti-v6.1-pure/vishtuti-v6.1-pure.zip"
+OUT_DIR = "./vishtuti-v6.2-candidate"
+if os.path.exists(OUT_DIR):
+    raise SystemExit("Candidate output already exists; use a clean run to preserve earlier results.")
+if not qa_samples:
+    raise SystemExit("No usable source Q&A; refusing to train on replay-only data.")
 
 print(f"\n🧠 बेस मॉडल लोड हो रहा है: {SRC_DIR}")
 
 tokenizer = PreTrainedTokenizerFast.from_pretrained(SRC_DIR, local_files_only=True)
 tokenizer.backend_tokenizer.decoder = decoders.ByteLevel()
+# Legacy tokenizer.json serializes a shorter truncation limit; apply our own context check.
+tokenizer.backend_tokenizer.no_truncation()
 # pad_token न हो तो eos को ही pad बनाएं ([]*pad में अजीब 0-index टोकन न जाए)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
 
 model = LlamaForCausalLM.from_pretrained(SRC_DIR, torch_dtype=torch.float32, local_files_only=True)
+if model.config.num_hidden_layers != 12:
+    raise ValueError("Expected the original 12-layer base model")
 
-# फीचर बिल्ड करें
-def build_features(examples):
-    input_ids_list = []
-    labels_list = []
-    attention_mask_list = []
-
-    for q, a in zip(examples["user"], examples["assistant"]):
-        prompt_text = f"### SYSTEM:\nआप विष्टुति-प्रज्ञा (Vishtuti-Pragya) हैं—भारत में स्क्रैच से निर्मित एक Sovereign AI मॉडल, जिसे Acharya Pandit Dheerendra Tripathi द्वारा NAVASANGANAKAH MULTIVENTURES (OPC) PRIVATE LIMITED में विकसित किया गया है। उत्तर देने से पहले हमेशा [THINK]...[/THINK] में तर्क करें।\n### USER:\n{q}\n### ASSISTANT:\n"
-        full_text = prompt_text + a + "\n### END"
-
-        prompt_ids = tokenizer(prompt_text, add_special_tokens=False)["input_ids"]
-        full_ids = tokenizer(full_text, truncation=True, max_length=2048, add_special_tokens=False)["input_ids"]
-
-        labels = ([-100] * len(prompt_ids) + full_ids[len(prompt_ids):])[:len(full_ids)]
-        pad_len = 2048 - len(full_ids)
-
-        input_ids_list.append(full_ids + [tokenizer.pad_token_id] * pad_len)
-        labels_list.append(labels + [-100] * pad_len)
-        attention_mask_list.append([1] * len(full_ids) + [0] * pad_len)
-
-    return {
-        "input_ids": input_ids_list,
-        "labels": labels_list,
-        "attention_mask": attention_mask_list
-    }
-
-raw_ds = Dataset.from_dict({
-    "user": [s[0] for s in all_samples],
-    "assistant": [s[1] for s in all_samples]
-})
-
-tok_ds = raw_ds.map(build_features, batched=True, remove_columns=["user", "assistant"])
+max_length = safe_context_length(model, tokenizer)
+# Persist the actual supported context instead of the tokenizer sentinel.
+tokenizer.model_max_length = max_length
+tokenizer.chat_template = CHAT_TEMPLATE
+# Fail before training if the saved inference template is not identical to training.
+if tokenizer.apply_chat_template(
+    [{"role": "user", "content": "नमस्ते"}], tokenize=False, add_generation_prompt=True
+) != render_prompt("नमस्ते"):
+    raise ValueError("Chat template does not match the training prompt")
+train_rows, eval_rows, skipped_rows, provenance = split_features(
+    qa_samples, tokenizer, max_length, replay_samples=replay
+)
+print(f"Context={max_length}; training rows={len(train_rows)}; "
+      f"held-out rows={len(eval_rows)}; skipped duplicate/invalid/overlong rows={skipped_rows}; "
+      f"source provenance={provenance}")
+tok_ds = Dataset.from_list(train_rows)
+eval_ds = Dataset.from_list(eval_rows)
 
 training_args = TrainingArguments(
     output_dir=OUT_DIR,
@@ -631,34 +754,41 @@ trainer = Trainer(
     model=model,
     args=training_args,
     train_dataset=tok_ds,
+    eval_dataset=eval_ds,
 )
 
 print("🏋️ ट्रेनिंग शुरू हो रही है (~2-3 मिनट)...")
 trainer.train()
+eval_metrics = trainer.evaluate()
+import math
+if not math.isfinite(float(eval_metrics["eval_loss"])):
+    raise ValueError("Held-out evaluation loss is not finite")
+print(f"Held-out metrics (not a correctness score): {eval_metrics}")
 
 # सेव करें
 final_dir = os.path.join(OUT_DIR, "final-model")
 trainer.save_model(final_dir)
 tokenizer.save_pretrained(final_dir)
 
-# ज़िप बनाएं (system zip की ज़रूरत नहीं) और R2 में अपलोड करें
-zip_path = shutil.make_archive("vishtuti-v6.1-pure", "zip", root_dir=".", base_dir=final_dir)
-print(f"📦 ज़िप तैयार: {zip_path} ({os.path.getsize(zip_path)} bytes)")
-uploaded = r2_upload(zip_path, R2_DEST_KEY)
-
-# साफ़ किया गया डेटा भी R2 datasets/ में बैकअप करें (TRAINING-RULES के अनुसार)
-if os.path.exists("vidur_niti_ai_cleaned.txt"):
-    r2_upload("vidur_niti_ai_cleaned.txt", "datasets/vidur_niti_ai_cleaned.txt")
-
-print("\n🎉 महान सफलता! Vishtuti-Pragya v6.1-Pure तैयार हो गया है!")
-print(f"📁 R2 स्थान: {R2_BUCKET}/{R2_DEST_KEY}" if uploaded
-      else f"📁 ज़िप kernel output में है: {zip_path} (R2 अपलोड नहीं हुआ — ऊपर देखें)")
+# Release is deliberately not automatic: keep experimental artifacts local
+# until held-out metrics and human-reviewed smoke answers have been inspected.
+with open(os.path.join(OUT_DIR, "evaluation.json"), "w", encoding="utf-8") as f:
+    json.dump({"held_out_metrics": eval_metrics, "train_rows": len(train_rows),
+               "held_out_rows": len(eval_rows), "skipped_rows": skipped_rows,
+               "context_length": max_length, "status": "candidate_only", **provenance},
+              f, ensure_ascii=False, indent=2)
+print("Candidate saved locally; no R2 upload or production promotion.")
 
 # ============================================================
 # CELL 4: लाइव परीक्षण (8 टेस्ट प्रश्न)
 # ============================================================
 
-V6_DIR = "./vishtuti-v6.1-pure/final-model"
+V6_DIR = final_dir
+# Free the training model and optimizer before loading the inference candidate.
+del trainer, model
+import gc
+gc.collect()
+torch.cuda.empty_cache()
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 DTYPE = torch.float16 if torch.cuda.is_available() else torch.float32
 
@@ -669,12 +799,13 @@ from tokenizers import decoders
 
 tokenizer = PreTrainedTokenizerFast.from_pretrained(V6_DIR, local_files_only=True)
 tokenizer.backend_tokenizer.decoder = decoders.ByteLevel()
+# Legacy tokenizer.json serializes a shorter truncation limit; apply our own context check.
+tokenizer.backend_tokenizer.no_truncation()
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
 
 model = LlamaForCausalLM.from_pretrained(V6_DIR, torch_dtype=DTYPE, local_files_only=True).to(DEVICE).eval()
 
-SYSTEM_PROMPT = """आप विष्टुति-प्रज्ञा (Vishtuti-Pragya) हैं—भारत में स्क्रैच से निर्मित एक Sovereign AI मॉडल, जिसे Acharya Pandit Dheerendra Tripathi द्वारा NAVASANGANAKAH MULTIVENTURES (OPC) PRIVATE LIMITED (CIN: U62011MP2026OPC087708, DPIIT प्रमाणपत्र: DIPP291795, ब्यावरा, राजगढ़, मध्य प्रदेश) में विकसित किया गया है। उत्तर देने से पहले हमेशा [THINK]...[/THINK] में तर्क करें।"""
 
 test_questions = [
     "नमस्ते, आप कैसे हैं?",
@@ -688,27 +819,40 @@ test_questions = [
 ]
 
 print("\n" + "=" * 70)
-print("🕉️ VISHTUTI-PRAGYA v6.1-PURE लाइव परीक्षण")
+print("🕉️ VISHTUTI-PRAGYA v6.2-CANDIDATE smoke परीक्षण")
 print("=" * 70 + "\n")
 
+smoke_answers = []
 for idx, q in enumerate(test_questions, 1):
-    prompt = f"### SYSTEM:\n{SYSTEM_PROMPT}\n### USER:\n{q}\n### ASSISTANT:\n"
-    inp = tokenizer(prompt, return_tensors="pt").to(DEVICE)
+    prompt = render_prompt(q)
+    if exact_token_ids(prompt, tokenizer) is None:
+        smoke_answers.append({"question": q, "status": "tokenizer_roundtrip_failed"})
+        print(f"Tokenizer cannot preserve smoke question {idx}; not generating from corrupted input.")
+        continue
+    inp = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").to(DEVICE)
+    budget = min(300, safe_context_length(model, tokenizer) - inp["input_ids"].shape[1])
+    if budget < 1:
+        raise ValueError("No context space left for generation")
 
     with torch.no_grad():
         out = model.generate(
             **inp,
-            max_new_tokens=300,
+            max_new_tokens=budget,
             do_sample=False,
             repetition_penalty=1.1,
-            pad_token_id=tokenizer.eos_token_id
+            pad_token_id=tokenizer.pad_token_id,
+            eos_token_id=tokenizer.eos_token_id
         )
 
     ans = tokenizer.decode(out[0][inp["input_ids"].shape[1]:], skip_special_tokens=True).split("### END")[0].strip()
 
+    smoke_answers.append({"question": q, "answer": ans})
     print(f"प्रश्न {idx}: {q}")
     print(f"उत्तर:\n{ans}\n")
     print("-" * 70)
 
-print("\n✅ परीक्षण पूरा हुआ!")
-print(f"📁 मॉडल स्थान: {R2_BUCKET}/{R2_DEST_KEY}")
+with open(os.path.join(OUT_DIR, "smoke_answers.json"), "w", encoding="utf-8") as f:
+    json.dump(smoke_answers, f, ensure_ascii=False, indent=2)
+zip_path = shutil.make_archive("vishtuti-v6.2-candidate", "zip", root_dir=".", base_dir=OUT_DIR)
+print(f"\nCandidate archive: {zip_path}. Human review required; never treat completion as a pass.")
+print("No R2 upload performed.")
