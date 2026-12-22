@@ -1,0 +1,61 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parents[1]
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE / ("tools/" + name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+ev = load("evaluate_foundation")
+fa = load("foundation_arithmetic")
+
+
+class FoundationEvaluationTests(unittest.TestCase):
+    def test_numeric_score_is_strict(self):
+        for answer in ("13", " १३\n", "१3"):
+            self.assertTrue(ev.exact_number(answer, 13))
+        for answer in ("14", "उत्तर 13", "13 14", "013", "13.0", "13?", "13\n14", ""):
+            self.assertFalse(ev.exact_number(answer, 13))
+
+    def test_templates_are_explicit(self):
+        self.assertEqual(ev.format_prompt("Q", "legacy-v6", "S"), "### SYSTEM:\nS\n### USER:\nQ\n### ASSISTANT:\n")
+        with self.assertRaises(ValueError):
+            ev.format_prompt("Q", "legacy-v6")
+        with self.assertRaises(ValueError):
+            ev.format_prompt("Q", "unspecified")
+
+    def test_manifest_read_only_validation_test(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "data"
+            fa.write_dataset(p)
+            for name in ("validation", "test"):
+                self.assertEqual(len(ev.load_eval(p / "manifest.json", name)), 120)
+            with self.assertRaises(ValueError):
+                ev.load_eval(p / "manifest.json", "train")
+            path = p / "evaluation/test.jsonl"
+            path.write_bytes(path.read_bytes() + b" ")
+            with self.assertRaisesRegex(ValueError, "hash"):
+                ev.load_eval(p / "manifest.json", "test")
+
+    def test_manifest_escape_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "data"
+            fa.write_dataset(p)
+            m = p / "manifest.json"
+            j = json.loads(m.read_text())
+            j["files"]["test"]["filename"] = "../other.jsonl"
+            m.write_text(json.dumps(j))
+            with self.assertRaisesRegex(ValueError, "path"):
+                ev.load_eval(m, "test")
+
+    def test_summary(self):
+        rows = [{"operation":"add","language":"hi","exact":True},
+                {"operation":"add","language":"hi","exact":False},
+                {"operation":"divide","language":"en","exact":False}]
+        s = ev.summarize(rows)
+        self.assertEqual((s["total"],s["exact"]), (3,1))
+        self.assertEqual(s["by_operation_language"][0]["total"],2)
