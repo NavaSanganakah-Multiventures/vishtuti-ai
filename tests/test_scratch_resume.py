@@ -1,6 +1,8 @@
 """Resume checkpoint contract and tiny real CPU equivalence fixture."""
 import contextlib
+import base64
 import io
+import subprocess
 import json
 from pathlib import Path
 import sys
@@ -11,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tools"))
 try:
     import scratch_resume as resume
+    import manage_kaggle_scratch as kaggle
     import train_scratch as runner
     import data_ledger as ledger
 finally:
@@ -25,6 +28,24 @@ except (ImportError,OSError):
 
 
 class ResumeContractTests(unittest.TestCase):
+    def test_packaged_trainer_contains_resume_dependency_and_dry_runs(self):
+        payload=kaggle.source_payload(ROOT)
+        self.assertIn("tools/scratch_resume.py",payload)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            for rel,item in payload.items():
+                destination=root/rel
+                destination.parent.mkdir(parents=True,exist_ok=True)
+                destination.write_bytes(base64.b64decode(item["base64"],validate=True))
+                self.assertEqual(ledger.sha_file(destination),item["sha256"])
+            completed=subprocess.run([sys.executable,str(root/"tools/train_scratch.py"),
+                                      "--profile","smoke","--max-length","32"],
+                                     cwd=root,capture_output=True,text=True,timeout=20)
+            self.assertEqual(completed.returncode,0,completed.stderr)
+            report=json.loads(completed.stdout)
+            self.assertEqual(report["mode"],"dry-run")
+            self.assertFalse(report["model_allocated"])
+
     def test_parent_events_exact_cursor_and_span(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

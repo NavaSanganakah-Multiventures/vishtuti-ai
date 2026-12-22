@@ -4,6 +4,7 @@ on:
     paths:
       - 'tools/scratch_model.py'
       - 'tools/train_scratch.py'
+      - 'tools/scratch_resume.py'
       - 'tools/data_ledger.py'
       - 'configs/scratch_profiles.json'
       - 'tests/test_scratch*.py'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'tools/scratch_model.py'
       - 'tools/train_scratch.py'
+      - 'tools/scratch_resume.py'
       - 'tools/data_ledger.py'
       - 'configs/scratch_profiles.json'
       - 'tests/test_scratch*.py'
