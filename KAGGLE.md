@@ -130,3 +130,24 @@ Training नियम वही रहते हैं जो `vishtuti-rules/` 
   उत्पादन मॉडल `vishtuti-v2.1-pure` ही रहेगा। v6 zip R2 पर
   प्रयोग के रूप में रहेगा। मुख्य कारण: training data बहुत कम
   (49 उदाहरण) + ऊपर के दो data-loss बिंदु।
+
+### Version 7 (v6.1) — UI से run, 2026-12-22 (COMPLETE, परीक्षण 0/8 FAIL)
+
+Data-fix लागू हुए और logs में confirm हुए: SFT keys
+`source/question/think/answer` — **89 records → 89 pairs**;
+pretrain txt (199,870 अक्षर) जुड़ा, कुल 857 chunks में से 50 फैलाकर;
+passage-guard ने 100 Alpaca tasks गिनती के साथ skip किए;
+text-Q&A regex से भी सिर्फ़ **9/50** parse हुए।
+कुल उदाहरण **139** (9 replay + 9 text-Q&A + 32 auto-Q&A + 89 SFT),
+loss 1.339 → 1.038, zip → R2 `models/vishtuti-v6.1-pure/` ✅।
+
+**फिर भी 8-प्रश्न परीक्षण 0/8** — हर जवाब repetition-loop कचरा
+(नमस्ते, पहचान, संधि, कर्मयोग, चाणक्य, Python, वेद, विदुर — सब)।
+यह v6.0 (2/8) से भी बदतर है।
+
+**सीख:** समस्या data की *मात्रा* नहीं, *गुणवत्ता* है। datasets_v1
+SFT templates घिसे हुए/weak हैं; 139 weak उदाहरणों पर full-FT ने
+base `v2.1-pure` को और बिगाड़ दिया। ज़्यादा data ≠ बेहतर model —
+curated, विविध, स्वच्छ data ही चलेगा, या base बदलकर पहले
+उसकी असली क्षमता मापनी होगी। **v6.1 भी LIVE नहीं होगा**;
+उत्पादन हमेशा `vishtuti-v2.1-pure`।
