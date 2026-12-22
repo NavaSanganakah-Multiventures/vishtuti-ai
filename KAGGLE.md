@@ -37,15 +37,19 @@ Kaggle website पर kernel → **Add-ons → Secrets** में ये labels
 Script इन्हें `UserSecretsClient` से पढ़ती है; न मिलें तो env vars
 `R2_ACCESS_KEY` आदि fallback हैं।
 
-> ⚠️ **प्रमाणित सीख (2026-12-22, version 2 run):** CLI से बना kernel
-> हो तो secrets अपने-आप attach नहीं होते — version 2 के logs में
-> `R2 Secrets नहीं मिले` आया, और public URL fallback भी 403 था,
-> इसलिए run fail-fast से रुक गया (training नहीं चली)।
-> **समाधान:** kernel को Kaggle UI में खोलकर Add-ons → Secrets में
-> तीनों labels इस kernel पर लगा दें, फिर CLI से re-push करें और
-> CELL 1 के logs में `R2 कॉन्फ़िगरेशन पूरा हुआ` confirm करें।
-> अगर CLI re-push से attachment छूट जाए, तो उसी UI से
-> Save Version & Run करें (logs/status CLI से ही monitor होंगे)।
+> ⚠️ **प्रमाणित सीख (2026-12-22, version 2 और 4 runs):** secrets
+> CLI से किसी भी तरह attach नहीं होते —
+> `kagglesdk` के `ApiSaveKernelRequest` में secret का कोई field ही
+> नहीं है (source में verify किया)। UI में attach करने के बाद भी
+> CLI re-push (version 4) attachment नहीं रखता — logs में फिर
+> `R2 Secrets नहीं मिले` आया, public URL fallback 403 था, और
+> fail-fast से run रुक गया (training नहीं चली)।
+> **समाधान (एकमात्र रास्ता):** kernel को Kaggle UI में खोलें →
+> Add-ons → Secrets में तीनों labels ON रखें → Accelerator
+> GPU T4×2 + Internet ON confirm करें → **Save Version & Run**
+> दबाएँ। उसी UI से बनी version में secrets जाते हैं।
+> Run के status/logs CLI से monitor होते हैं:
+> `kaggle kernels status/logs navasanganakah/vishtuti-v6-training`
 
 ## 3. Kernel
 
