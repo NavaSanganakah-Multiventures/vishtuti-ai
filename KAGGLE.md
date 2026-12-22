@@ -101,3 +101,32 @@ kaggle kernels list -m
 Training नियम वही रहते हैं जो `vishtuti-rules/` में हैं:
 1 Epoch, LR 2e-5, 12 layers बिना नकल, ByteLevel decoder,
 अंत में 8 प्रश्नों का परीक्षण — कोई fail हो तो model live न करें।
+
+## 6. Run Log
+
+### Version 5 — UI से run, 2026-12-22 (COMPLETE, परीक्षण FAIL)
+
+- Secrets UI-attached version में मिले ✅ — R2 list दिखी। असली keys:
+  model = `vishtuti-v2.1-pure/vishtuti-v2.1-pure.zip` (canonical
+  `models/...` path 404 था, दूसरा candidate काम किया);
+  data = `vidur-niti-clean/`, `vidur-niti-ocr/`, `vidur-niti-qa/`,
+  `datasets/vidur_niti_auto_qa.jsonl` — सब मिले।
+  नोट: bucket में `datasets_v1/01_vidur_niti_sft.jsonl` और
+  `models/vishtuti-v5.0-pure/` भी मौजूद हैं (इस run में उपयोग नहीं)।
+- Data counts: text 3 फ़ाइले (199k + 200k + 87k अक्षर) → 50 chunks
+  साफ़ हुए; text-Q&A सिर्फ़ **8/50** parse हुए;
+  qa_pairs 132 load हुए लेकिन cleaned सिर्फ़ **32** रहे
+  (संभावना: `qa_pairs.json` के 100 pairs की keys हमारी pick-list
+  में नहीं — अगली बार keys print करके debug करना होगा)।
+- कुल training उदाहरण: **49** (9 replay + 8 + 32), 1 Epoch, 7 steps,
+  loss 1.372 → 1.284, runtime ~34s।
+- Output: zip 417 MB → R2 `models/vishtuti-v6.0-pure/vishtuti-v6.0-pure.zip` ✅;
+  साफ़ text → R2 `datasets/vidur_niti_ai_cleaned.txt` ✅।
+- **8-प्रश्न परीक्षण: 2 पूर्ण pass** (संधि ✅, कर्मयोग ✅),
+  1 partial (चारों वेद — सूची 3 पर कट गई), बाक़ी 5 fail
+  (नमस्ते/पहचान में गड़बड़ व repetition, चाणक्य 3-प्रश्न कचरा,
+  Python-बग loop, विदुर 6 दोष कचरा)।
+- **निर्णय (नियमों के अनुसार): v6.0 को LIVE नहीं करना।**
+  उत्पादन मॉडल `vishtuti-v2.1-pure` ही रहेगा। v6 zip R2 पर
+  प्रयोग के रूप में रहेगा। मुख्य कारण: training data बहुत कम
+  (49 उदाहरण) + ऊपर के दो data-loss बिंदु।
