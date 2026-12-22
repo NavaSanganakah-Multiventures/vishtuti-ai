@@ -37,6 +37,16 @@ Kaggle website पर kernel → **Add-ons → Secrets** में ये labels
 Script इन्हें `UserSecretsClient` से पढ़ती है; न मिलें तो env vars
 `R2_ACCESS_KEY` आदि fallback हैं।
 
+> ⚠️ **प्रमाणित सीख (2026-12-22, version 2 run):** CLI से बना kernel
+> हो तो secrets अपने-आप attach नहीं होते — version 2 के logs में
+> `R2 Secrets नहीं मिले` आया, और public URL fallback भी 403 था,
+> इसलिए run fail-fast से रुक गया (training नहीं चली)।
+> **समाधान:** kernel को Kaggle UI में खोलकर Add-ons → Secrets में
+> तीनों labels इस kernel पर लगा दें, फिर CLI से re-push करें और
+> CELL 1 के logs में `R2 कॉन्फ़िगरेशन पूरा हुआ` confirm करें।
+> अगर CLI re-push से attachment छूट जाए, तो उसी UI से
+> Save Version & Run करें (logs/status CLI से ही monitor होंगे)।
+
 ## 3. Kernel
 
 | बात | मान |
