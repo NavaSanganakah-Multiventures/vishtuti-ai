@@ -1,0 +1,16 @@
+# Secrets / local auth — कभी commit नहीं
+.kaggle/
+kaggle.json
+access_token
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Model / data artifacts (R2 पर रहते हैं, repo में नहीं)
+*.zip
+vishtuti-v2.1-pure/
+vishtuti-v6.0-pure/
+vidur_niti_*.txt
+vidur_niti_auto_qa.jsonl
+qa_pairs.json

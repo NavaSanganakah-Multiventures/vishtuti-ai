@@ -1,0 +1,89 @@
+# Kaggle Setup — Vishtuti V6 Training
+
+Kaggle CLI से training kernel manage करने की पूरी जानकारी।
+Local machine = यह device (Termux environment), training = Kaggle GPU पर।
+
+## 1. Local setup (एक बार हो चुका है)
+
+```bash
+pip install pyyaml                     # Termux/Android पर kaggle 2.2.6 के लिए ज़रूरी
+pip install --only-binary :all: "kaggle==2.2.6"
+kaggle --version                       # Kaggle CLI 2.2.6
+```
+
+- Latest `pip install kaggle` Android/Python 3.14 पर Rust-build dependency
+  (`rpds-py`) से fail होता है, इसलिए version `2.2.6` pin किया गया है।
+  2.2.5+ में `kernels push --no-run` उपलब्ध है।
+- Auth: token फ़ाइल `~/.kaggle/access_token` में है (permissions 600) —
+  यह फ़ाइल repo में **कभी** नहीं जाती। Username: `navasanganakah`
+  (CLI `~/.kaggle/access_token_cache.json` में cache रखता है)।
+
+> ⚠️ **सुरक्षा:** पुराना token पहले `vishtuti-v6.0-training.py` में
+> hardcoded commit हो चुका है (git history में है)। नया commit उसे
+> हटा देगा, लेकिन history से नहीं मिटेगा — इसलिए
+> <https://www.kaggle.com/settings/api> से **नया token बनाकर पुराना
+> revoke कर दें**, फिर नया token `~/.kaggle/access_token` में डालें।
+
+## 2. Kaggle Secrets (R2 keys) — CLI से नहीं बनते
+
+Kaggle website पर kernel → **Add-ons → Secrets** में ये labels पहले से होने चाहिए:
+
+| Label | मान कहाँ से |
+|---|---|
+| `R2_ACCESS_KEY` | Cloudflare R2 Access Key ID |
+| `R2_SECRET_KEY` | Cloudflare R2 Secret Access Key |
+| `R2_ACCOUNT_ID` | Cloudflare Account ID |
+
+Script इन्हें `UserSecretsClient` से पढ़ती है; न मिलें तो env vars
+`R2_ACCESS_KEY` आदि fallback हैं।
+
+## 3. Kernel
+
+| बात | मान |
+|---|---|
+| Slug | `navasanganakah/vishtuti-v6-training` |
+| Metadata | `kaggle/kernel-metadata.json` |
+| Code | `../vishtuti-v6.0-training.py` (repo root — एक ही source) |
+| Type | script, private, GPU `NvidiaTeslaT4` (T4×2), Internet ON |
+
+## 4. Commands
+
+```bash
+# पहला कदम: बिना चलाए save (Quick Save के बराबर) — जाँच के लिए
+kaggle kernels push -p kaggle/ --no-run
+
+# असली training run (GPU T4×2)
+kaggle kernels push -p kaggle/ --accelerator NvidiaTeslaT4
+
+# Status / logs देखना
+kaggle kernels status navasanganakah/vishtuti-v6-training
+kaggle kernels logs navasanganakah/vishtuti-v6-training
+
+# Output (ज़िप आदि) download करना
+kaggle kernels output navasanganakah/vishtuti-v6-training -p ./kaggle-output
+
+# अपनी kernels list
+kaggle kernels list -m
+```
+
+## 5. Script में Kaggle के लिए सुधार (vs पुराना version)
+
+1. Hardcoded Kaggle token हटाया — अब कोई key/token कोड में नहीं।
+2. `qa_pairs` पहले कभी load नहीं होता था (NameError) — अब
+   `qa_pairs.json` + `vidur_niti_auto_qa.jsonl` दोनों load होते हैं।
+3. `sudo apt-get` + rclone की जगह **boto3** से R2 (Cloudflare S3) —
+   कोई system package install नहीं।
+4. `pip install torch...` हटाया — Kaggle image में पहले से है;
+   सिर्फ़ `boto3` न हो तो वही install होता है।
+5. Generation parsing fix: पहले पूरी sequence (prompt + generated)
+   decode होती थी, इसलिए prompt का `QUESTION:` format-example ही
+   parse हो जाता था। अब सिर्फ़ generated हिस्सा decode होता है।
+6. `CUDA_VISIBLE_DEVICES=0` — single GPU (DP समस्याओं से बचाव)।
+7. Model path: `models/vishtuti-v2.1-pure/vishtuti-v2.1-pure.zip`
+   (R2-STRUCTURE.md) पहले, पुराना path fallback, फिर public URL।
+8. Output zip `shutil.make_archive` से, upload
+   `models/vishtuti-v6.0-pure/vishtuti-v6.0-pure.zip` पर।
+
+Training नियम वही रहते हैं जो `vishtuti-rules/` में हैं:
+1 Epoch, LR 2e-5, 12 layers बिना नकल, ByteLevel decoder,
+अंत में 8 प्रश्नों का परीक्षण — कोई fail हो तो model live न करें।
