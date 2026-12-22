@@ -1,0 +1,72 @@
+name: Vishtuti private corpus preparation
+on:
+  workflow_dispatch:
+    inputs:
+      data_operation:
+        description: "Validate approved R2 corpus or create a new private Kaggle Dataset"
+        type: choice
+        options: [validate, create-private]
+        default: validate
+        required: true
+      r2_object_key:
+        description: "An approved scratch-corpus/ immutable ZIP object key"
+        type: string
+        required: true
+      corpus_zip_sha256:
+        description: "Expected SHA-256 of the authorized corpus ZIP"
+        type: string
+        required: true
+      kaggle_data_license:
+        description: "Reviewed compatible Kaggle license label (operator declaration)"
+        type: string
+        required: true
+      confirm_create:
+        description: "Confirm private Kaggle upload of approved train/validation corpus"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && (inputs.data_operation == 'validate' || inputs.confirm_create)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify AWS CLI
+        run: aws --version
+      - name: Install pinned Kaggle CLI only for explicit upload
+        if: inputs.data_operation == 'create-private'
+        run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Validate approved data and optionally create private dataset
+        env:
+          DATA_OPERATION: ${{ inputs.data_operation }}
+          R2_OBJECT_KEY: ${{ inputs.r2_object_key }}
+          CORPUS_ZIP_SHA256: ${{ inputs.corpus_zip_sha256 }}
+          KAGGLE_DATA_LICENSE: ${{ inputs.kaggle_data_license }}
+          CONFIRM_CREATE: ${{ inputs.confirm_create }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          R2_CORPUS_BUCKET: ${{ vars.R2_CORPUS_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_PAGER: ""
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python tools/pack_kaggle_corpus.py workflow
+      - name: Retain provenance summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-stage-${{ github.run_id }}
+          path: corpus-stage-report.json
+          if-no-files-found: error
+          retention-days: 30
