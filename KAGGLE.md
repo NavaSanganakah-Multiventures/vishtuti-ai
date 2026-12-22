@@ -170,6 +170,8 @@ The historical run log above is unchanged.
   prompt and answer, so dropped characters (including code syntax) are rejected;
   the candidate reports separate rejection counts. Its saved tokenizer limit is
   the actual model context rather than the unlimited tokenizer sentinel.
+  Legacy tokenizer-side truncation is disabled before exact context checks,
+  both for training and smoke inference.
   No context expansion or layer copying is performed.
 - Exact normalized question-answer duplicates are removed. Normalized question
   groups are split deterministically into training and held-out rows. Both

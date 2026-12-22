@@ -708,6 +708,8 @@ print(f"\n🧠 बेस मॉडल लोड हो रहा है: {SRC_DI
 
 tokenizer = PreTrainedTokenizerFast.from_pretrained(SRC_DIR, local_files_only=True)
 tokenizer.backend_tokenizer.decoder = decoders.ByteLevel()
+# Legacy tokenizer.json serializes a shorter truncation limit; apply our own context check.
+tokenizer.backend_tokenizer.no_truncation()
 # pad_token न हो तो eos को ही pad बनाएं ([]*pad में अजीब 0-index टोकन न जाए)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
@@ -797,6 +799,8 @@ from tokenizers import decoders
 
 tokenizer = PreTrainedTokenizerFast.from_pretrained(V6_DIR, local_files_only=True)
 tokenizer.backend_tokenizer.decoder = decoders.ByteLevel()
+# Legacy tokenizer.json serializes a shorter truncation limit; apply our own context check.
+tokenizer.backend_tokenizer.no_truncation()
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
 

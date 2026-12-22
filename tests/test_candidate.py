@@ -164,6 +164,13 @@ class CandidateTests(unittest.TestCase):
         self.assertIn("raise_exception", self.h.CHAT_TEMPLATE)
         self.assertIn("### ASSISTANT:\\n", self.h.CHAT_TEMPLATE)
 
+    def test_entrypoint_disables_legacy_backend_truncation(self):
+        tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+        truncation_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                            and isinstance(n.func, ast.Attribute) and n.func.attr == "no_truncation"]
+        # Both the pre-training and reloaded inference tokenizer must be configured.
+        self.assertEqual(len(truncation_calls), 2)
+
     def test_entrypoint_has_heldout_evaluation_and_no_upload_call(self):
         tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
