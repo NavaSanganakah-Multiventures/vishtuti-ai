@@ -76,7 +76,7 @@ def prepare(source: Path, expected_sha: str, output: Path, license_label: str) -
                 raw = ledger.canonical_json(row) + b"\n"
                 sizes[split] += len(raw)
                 counts[split] += 1
-                if sizes[split] > MAX_SPLIT_BYTES:
+                if split != "test" and sizes[split] > MAX_SPLIT_BYTES:
                     raise ValueError("partition exceeds current trainer corpus limit; use reviewed smaller shards")
                 writers[split].write(raw)
         if source_hash.hexdigest() != expected_sha:

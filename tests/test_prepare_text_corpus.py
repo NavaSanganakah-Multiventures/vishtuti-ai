@@ -73,6 +73,17 @@ class PreparationTests(unittest.TestCase):
                 pack.stage_zip(self.root/"approved.zip",approved["corpus_zip_sha256"],self.root/"staged",
                                "navasanganakah/vishtuti-scratch-data-123","other")
 
+    def test_test_partition_not_limited_by_training_cap(self):
+        for row in self.rows:
+            if prep.group_split(row["group_id"])=="test":
+                row["text"] += " extra held-out content" * 30
+        self.write_rows()
+        with patch.object(prep,"MAX_SPLIT_BYTES",400):
+            report=self.prepare()
+        self.assertGreater(report["partition_bytes"]["test"],400)
+        self.assertLessEqual(report["partition_bytes"]["train"],400)
+        self.assertLessEqual(report["partition_bytes"]["validation"],400)
+
     def test_actions_approved_text_validate_no_external_upload(self):
         env={"GITHUB_REF":"refs/heads/main","DATA_OPERATION":"validate",
              "GITHUB_RUN_ID":"123","KAGGLE_OWNER":"navasanganakah",
