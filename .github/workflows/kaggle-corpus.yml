@@ -8,12 +8,18 @@ on:
         options: [validate, create-private]
         default: validate
         required: true
+      corpus_format:
+        description: "Approved ZIP or cleaned TEXT JSONL with source_ref and group_id"
+        type: choice
+        options: [approved-zip, approved-text-jsonl]
+        default: approved-zip
+        required: true
       r2_object_key:
-        description: "An approved scratch-corpus/ immutable ZIP object key"
+        description: "An approved scratch-corpus/ immutable input key"
         type: string
         required: true
       corpus_zip_sha256:
-        description: "Expected SHA-256 of the authorized corpus ZIP"
+        description: "Expected SHA-256 of the authorized input object (ZIP or JSONL)"
         type: string
         required: true
       kaggle_data_license:
@@ -49,6 +55,7 @@ jobs:
         run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
       - name: Validate approved data and optionally create private dataset
         env:
+          CORPUS_FORMAT: ${{ inputs.corpus_format }}
           DATA_OPERATION: ${{ inputs.data_operation }}
           R2_OBJECT_KEY: ${{ inputs.r2_object_key }}
           CORPUS_ZIP_SHA256: ${{ inputs.corpus_zip_sha256 }}
