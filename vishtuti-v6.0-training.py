@@ -20,6 +20,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
 import json
 import random
+import re
 import shutil
 import zipfile
 import urllib.request
@@ -190,6 +191,8 @@ DATA_CANDIDATES = [
     ("datasets/vidur_niti_ocr_hindi.txt", "vidur_niti_ocr_hindi.txt"),
     ("vidur-niti-qa/qa_pairs.json", "qa_pairs.json"),
     ("datasets/vidur_niti_auto_qa.jsonl", "vidur_niti_auto_qa.jsonl"),
+    ("datasets_v1/01_vidur_niti_sft.jsonl", "vidur_niti_sft_v1.jsonl"),
+    ("datasets_v1/01_vidur_niti_pretrain.txt", "vidur_niti_pretrain_v1.txt"),
 ]
 downloaded_dests = set()
 for key, dest in DATA_CANDIDATES:
@@ -201,7 +204,8 @@ for key, dest in DATA_CANDIDATES:
 # --- 5. जो डेटा मिला, उसे जाँचें ---
 print("\n🔍 डाउनलोड हुई फ़ाइलें:")
 for f in ["vidur_niti_clean.txt", "vidur_niti_ocr.txt", "vidur_niti_ocr_hindi.txt",
-          "qa_pairs.json", "vidur_niti_auto_qa.jsonl"]:
+          "qa_pairs.json", "vidur_niti_auto_qa.jsonl",
+          "vidur_niti_sft_v1.jsonl", "vidur_niti_pretrain_v1.txt"]:
     if os.path.exists(f):
         print(f"  ✅ {f} ({os.path.getsize(f)} bytes)")
     else:
@@ -246,6 +250,82 @@ if os.path.exists("vidur_niti_auto_qa.jsonl"):
         print(f"⚠️ vidur_niti_auto_qa.jsonl parse फेल: {e}")
 
 print(f"📊 कुल लोड हुए Q&A pairs: {len(qa_pairs)}")
+if qa_pairs:
+    print(f"🔑 qa_pairs पहले record की keys: {list(qa_pairs[0].keys())}")
+
+# --- 7. datasets_v1 SFT (तैयार curated data) — सभी formats support ---
+# यह data सीधे training में जाएगा (शिक्षक-सफ़ाई के बिना), क्योंकि यह
+# पहले से SFT के लिए बना हुआ है। Format अज्ञात हो तो keys print होंगी।
+direct_sft = []  # list of (user, assistant)
+
+
+def _rec_to_pair(rec):
+    """किसी भी format के record को (user, assistant) में बदलें, न हो तो None।"""
+    if not isinstance(rec, dict):
+        return None
+    # ChatML / messages format
+    msgs = rec.get("messages")
+    if isinstance(msgs, list):
+        us = [str(m.get("content", "")) for m in msgs
+              if isinstance(m, dict) and m.get("role") == "user" and m.get("content")]
+        ans = [str(m.get("content", "")) for m in msgs
+               if isinstance(m, dict) and m.get("role") == "assistant" and m.get("content")]
+        if us and ans:
+            return (us[-1].strip(), ans[-1].strip())
+        return None
+    def g(*keys):
+        for k in keys:
+            if rec.get(k):
+                return str(rec[k]).strip()
+        return ""
+    q = g("question", "Question", "Q", "question_text", "query", "user", "प्रश्न", "सवाल")
+    a = g("answer", "Answer", "A", "answer_text", "response", "assistant", "उत्तर", "जवाब")
+    th = g("think", "Think", "reasoning", "thought", "तर्क")
+    if q and a:
+        return (q, (th + "\n" + a) if th else a)
+    # Alpaca format: instruction/input/output — लेकिन passage-tasks skip करें
+    # (पहचान: instruction में लंबा अंश घुसा हो और output ~500 अक्षर कटा हुआ)
+    ins = g("instruction", "prompt")
+    inp = g("input")
+    out = g("output", "text", "content")
+    if ins and out:
+        if ins.startswith("Is ansh ka saaransh") or (len(out) >= 490 and len(ins) >= 100):
+            return None
+        ques = (ins + ("\n" + inp if inp else "")).strip()
+        return (ques, out)
+    return None
+
+
+if os.path.exists("vidur_niti_sft_v1.jsonl"):
+    sft_records = []
+    try:
+        with open("vidur_niti_sft_v1.jsonl", "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    sft_records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        if not sft_records:  # शायद JSON array है
+            with open("vidur_niti_sft_v1.jsonl", "r", encoding="utf-8") as f:
+                arr = json.load(f)
+            if isinstance(arr, list):
+                sft_records = arr
+    except Exception as e:
+        print(f"⚠️ vidur_niti_sft_v1.jsonl parse फेल: {e}")
+    if sft_records:
+        first = sft_records[0]
+        print(f"🔑 SFT पहले record की keys: {list(first.keys()) if isinstance(first, dict) else type(first).__name__}")
+    for rec in sft_records:
+        pair = _rec_to_pair(rec)
+        if pair and len(pair[0]) > 3 and len(pair[1]) > 3:
+            direct_sft.append(pair)
+    print(f"📖 datasets_v1 SFT: {len(sft_records)} records में से {len(direct_sft)} सीधे training pairs बने।")
+    for i, (u, a) in enumerate(direct_sft[:2]):
+        print(f"  SFT उदाहरण {i+1} प्रश्न: {u[:120]!r}")
+        print(f"  SFT उदाहरण {i+1} उत्तर: {a[:120]!r}")
 
 print("\n" + "=" * 60)
 print("CELL 1 पूरा हुआ! अब CELL 2 चलाएं।")
@@ -259,7 +339,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 # जो भी टेक्स्ट फ़ाइल मिली, उसे पढ़ें
 text_content = ""
-for fname in ["vidur_niti_clean.txt", "vidur_niti_ocr.txt", "vidur_niti_ocr_hindi.txt"]:
+for fname in ["vidur_niti_clean.txt", "vidur_niti_ocr.txt", "vidur_niti_ocr_hindi.txt",
+              "vidur_niti_pretrain_v1.txt"]:
     if os.path.exists(fname):
         with open(fname, "r", encoding="utf-8") as f:
             content = f.read()
@@ -267,9 +348,16 @@ for fname in ["vidur_niti_clean.txt", "vidur_niti_ocr.txt", "vidur_niti_ocr_hind
         print(f"📖 {fname} लोड हुआ ({len(content)} अक्षर)")
 
 # टेक्स्ट को 800-अक्षर chunks में बाँटें (पहले 50)
-chunks = [text_content[i:i + 800].strip() for i in range(0, len(text_content), 800)]
-chunks = [c for c in chunks if c][:50]
-print(f"📊 कुल {len(chunks)} text chunks प्रोसेस होंगे।")
+_all_chunks = [text_content[i:i + 800].strip() for i in range(0, len(text_content), 800)]
+_all_chunks = [c for c in _all_chunks if c]
+# पूरे text में फैलाकर 50 chunks चुनें (पहले सिर्फ़ शुरुआती 40k अक्षर ही उपयोग होते थे)
+MAX_CHUNKS = 50
+if len(_all_chunks) > MAX_CHUNKS:
+    _step = len(_all_chunks) / MAX_CHUNKS
+    chunks = [_all_chunks[int(i * _step)] for i in range(MAX_CHUNKS)]
+else:
+    chunks = _all_chunks
+print(f"📊 कुल {len(_all_chunks)} chunks में से {len(chunks)} फैलाकर चुने गए प्रोसेस होंगे।")
 
 cleaned_chunks = []
 generated_qa = []
@@ -297,6 +385,21 @@ if chunks or qa_pairs:
             out = t_mod.generate(**inp, max_new_tokens=max_new_tokens,
                                    pad_token_id=t_tok.eos_token_id)
         return t_tok.decode(out[0][inp["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+    def parse_qa(res):
+        """QUESTION/THINK/ANSWER (या प्रश्न/तर्क/उत्तर) को मज़बूती से parse करें।
+        Markdown bold (**) और extra लेबल-पाठ सहन करता है। न मिले तो None।"""
+        clean = res.replace("**", "")
+        m = re.search(
+            r"(?:QUESTION|प्रश्न)\s*[:：]\s*(.+?)\s*(?:THINK|तर्क)\s*[:：]\s*(.+?)\s*(?:ANSWER|उत्तर)\s*[:：]\s*(.+)$",
+            clean, re.S | re.I,
+        )
+        if not m:
+            return None
+        q, th, a = (g.strip() for g in m.groups())
+        if len(q) > 5 and len(a) > 5:
+            return (q, th, a)
+        return None
 
     # --- चरण 1: AI से टेक्स्ट साफ़ करें ---
     if chunks:
@@ -334,14 +437,11 @@ ANSWER: <स्पष्ट और विनम्र उत्तर>
 अनुच्छेद:
 {chunk}"""
             res = gen_text(t_prompt, max_new_tokens=200)
-            try:
-                q_part = res.split("QUESTION:")[1].split("THINK:")[0].strip()
-                th_part = res.split("THINK:")[1].split("ANSWER:")[0].strip()
-                ans_part = res.split("ANSWER:")[1].strip()
-                if len(q_part) > 5 and len(ans_part) > 5:
-                    generated_qa.append((q_part, th_part, ans_part))
-            except Exception:
-                pass
+            if i < 2:
+                print(f"🔍 DEBUG चरण2 raw output #{i+1}: {res[:400]!r}")
+            parsed = parse_qa(res)
+            if parsed:
+                generated_qa.append(parsed)
             if (i + 1) % 10 == 0:
                 print(f"✅ {i + 1} चंक्स प्रोसेस हुए, तैयार Q&A: {len(generated_qa)}")
 
@@ -355,13 +455,24 @@ ANSWER: <स्पष्ट और विनम्र उत्तर>
                     return str(d[c])
             return ""
 
+        skipped_passage = 0
+        skipped_noqa = 0
         for i, qa in enumerate(qa_pairs):
             if not isinstance(qa, dict):
                 continue
-            q_val = pick(qa, ["question", "Question", "q", "प्रश्न"])
-            th_val = pick(qa, ["think", "Think", "reasoning", "तर्क"])
-            a_val = pick(qa, ["answer", "Answer", "a", "उत्तर"])
+            q_val = pick(qa, ["question", "Question", "Q", "q", "question_text",
+                              "query", "user", "instruction", "input", "prompt",
+                              "प्रश्न", "सवाल"])
+            th_val = pick(qa, ["think", "Think", "reasoning", "thought", "reason", "तर्क"])
+            a_val = pick(qa, ["answer", "Answer", "A", "a", "answer_text", "response",
+                              "output", "assistant", "उत्तर", "जवाब"])
             if not (q_val and a_val):
+                skipped_noqa += 1
+                continue
+            # Passage-task guard: Alpaca "अंश का सारांश" records Q&A नहीं हैं —
+            # instruction में लंबा अंश + output ~500 अक्षर कटा हुआ OCR है।
+            if q_val.startswith("Is ansh ka saaransh") or (len(a_val) >= 490 and len(q_val) >= 100):
+                skipped_passage += 1
                 continue
 
             clean_prompt = f"""नीचे एक हिंदी प्रश्न-उत्तर जोड़ा है जो OCR से निकाला गया है और इसमें टूटे हुए अक्षर और गलत मात्राएँ हैं। कृपया इसे शुद्ध हिंदी में सुधार करें। कोई अतिरिक्त भूमिका न लिखें।
@@ -376,22 +487,17 @@ QUESTION: {q_val}
 THINK: {th_val}
 ANSWER: {a_val}"""
             res = gen_text(clean_prompt, max_new_tokens=300)
-            try:
-                q_part = res.split("QUESTION:")[1].split("THINK:")[0].strip()
-                th_part = res.split("THINK:")[1].split("ANSWER:")[0].strip()
-                ans_part = res.split("ANSWER:")[1].strip()
-                if len(q_part) > 5 and len(ans_part) > 5:
-                    cleaned_qa_pairs.append(
-                        {"question": q_part, "think": th_part, "answer": ans_part})
-                else:
-                    cleaned_qa_pairs.append(
-                        {"question": q_val, "think": th_val, "answer": a_val})
-            except Exception:
+            parsed = parse_qa(res)
+            if parsed and len(parsed[0]) > 5 and len(parsed[2]) > 5:
+                cleaned_qa_pairs.append(
+                    {"question": parsed[0], "think": parsed[1], "answer": parsed[2]})
+            else:
                 cleaned_qa_pairs.append(
                     {"question": q_val, "think": th_val, "answer": a_val})
             if (i + 1) % 10 == 0:
                 print(f"✅ {i + 1} Q&A साफ़ हुए...")
         print(f"✅ कुल {len(cleaned_qa_pairs)} Q&A AI से साफ़ हुए।")
+        print(f"   (skip: passage-tasks={skipped_passage}, q/a नहीं मिला={skipped_noqa})")
 
     # --- चरण 4: शिक्षक मॉडल को मेमोरी से हटाएं ---
     del t_mod, t_tok
@@ -416,6 +522,10 @@ for q, th, a in generated_qa:
 for qa in cleaned_qa_pairs:
     qa_samples.append((qa["question"], qa["think"] + "\n" + qa["answer"]))
 
+# datasets_v1 SFT (तैयार curated pairs — सीधे, बिना शिक्षक-सफ़ाई)
+for u, a in direct_sft:
+    qa_samples.append((u, a))
+
 # पुराने संवाद (रिप्ले)
 replay = [
     ("नमस्ते!", "नमस्ते! मैं विष्टुति-प्रज्ञा हूँ। बताइए, आज मैं आपकी क्या सहायता कर सकता हूँ?"),
@@ -436,6 +546,7 @@ print(f"\n📊 कुल ट्रेनिंग उदाहरण: {len(all_s
 print(f"   - पुराने संवाद (replay): {len(replay)}")
 print(f"   - तैयार Q&A (qa_pairs): {len(cleaned_qa_pairs)}")
 print(f"   - AI-cleaned Q&A (text से): {len(generated_qa)}")
+print(f"   - datasets_v1 SFT (सीधे): {len(direct_sft)}")
 
 print("\n📋 पहले 3 Q&A उदाहरण (AI-cleaned):")
 for i, (q, th, a) in enumerate(generated_qa[:3]):
@@ -456,8 +567,8 @@ from tokenizers import decoders
 from datasets import Dataset
 
 SRC_DIR = BASE_MODEL_DIR
-OUT_DIR = "./vishtuti-v6.0-pure"
-R2_DEST_KEY = "models/vishtuti-v6.0-pure/vishtuti-v6.0-pure.zip"
+OUT_DIR = "./vishtuti-v6.1-pure"
+R2_DEST_KEY = "models/vishtuti-v6.1-pure/vishtuti-v6.1-pure.zip"
 
 print(f"\n🧠 बेस मॉडल लोड हो रहा है: {SRC_DIR}")
 
@@ -531,7 +642,7 @@ trainer.save_model(final_dir)
 tokenizer.save_pretrained(final_dir)
 
 # ज़िप बनाएं (system zip की ज़रूरत नहीं) और R2 में अपलोड करें
-zip_path = shutil.make_archive("vishtuti-v6.0-pure", "zip", root_dir=".", base_dir=final_dir)
+zip_path = shutil.make_archive("vishtuti-v6.1-pure", "zip", root_dir=".", base_dir=final_dir)
 print(f"📦 ज़िप तैयार: {zip_path} ({os.path.getsize(zip_path)} bytes)")
 uploaded = r2_upload(zip_path, R2_DEST_KEY)
 
@@ -539,7 +650,7 @@ uploaded = r2_upload(zip_path, R2_DEST_KEY)
 if os.path.exists("vidur_niti_ai_cleaned.txt"):
     r2_upload("vidur_niti_ai_cleaned.txt", "datasets/vidur_niti_ai_cleaned.txt")
 
-print("\n🎉 महान सफलता! Vishtuti-Pragya v6.0-Pure तैयार हो गया है!")
+print("\n🎉 महान सफलता! Vishtuti-Pragya v6.1-Pure तैयार हो गया है!")
 print(f"📁 R2 स्थान: {R2_BUCKET}/{R2_DEST_KEY}" if uploaded
       else f"📁 ज़िप kernel output में है: {zip_path} (R2 अपलोड नहीं हुआ — ऊपर देखें)")
 
@@ -547,7 +658,7 @@ print(f"📁 R2 स्थान: {R2_BUCKET}/{R2_DEST_KEY}" if uploaded
 # CELL 4: लाइव परीक्षण (8 टेस्ट प्रश्न)
 # ============================================================
 
-V6_DIR = "./vishtuti-v6.0-pure/final-model"
+V6_DIR = "./vishtuti-v6.1-pure/final-model"
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 DTYPE = torch.float16 if torch.cuda.is_available() else torch.float32
 
@@ -577,7 +688,7 @@ test_questions = [
 ]
 
 print("\n" + "=" * 70)
-print("🕉️ VISHTUTI-PRAGYA v6.0-PURE लाइव परीक्षण")
+print("🕉️ VISHTUTI-PRAGYA v6.1-PURE लाइव परीक्षण")
 print("=" * 70 + "\n")
 
 for idx, q in enumerate(test_questions, 1):
