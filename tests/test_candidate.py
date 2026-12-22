@@ -70,9 +70,10 @@ class CandidateTests(unittest.TestCase):
     def test_normalized_question_groups_and_duplicate_pairs(self):
         pairs = [("q one", "a"), (" Q  ONE ", "a"), ("q one", "b"), ("q two", "c"),
                  ("q three", "d"), ("q four", "e")]
-        train, held, skipped = self.h.split_features(pairs, self.tok, 1024)
+        train, held, skipped, provenance = self.h.split_features(pairs, self.tok, 1024)
         self.assertEqual(skipped, 1)
         self.assertEqual(len(train) + len(held), 5)
+        self.assertEqual(provenance, {'train_source_rows': len(train), 'held_out_source_rows': len(held)})
         def questions(rows):
             return {self.h.normalized_question(self.tok.decode(row["input_ids"]).split(
                 "\n### USER:\n")[1].split("\n### ASSISTANT:\n")[0]) for row in rows}
@@ -88,9 +89,41 @@ class CandidateTests(unittest.TestCase):
             self.h.split_features([("q", "a"), ("q", "b")], self.tok, 1024)
 
     def test_overlong_rows_before_split(self):
-        train, held, skipped = self.h.split_features([
+        train, held, skipped, provenance = self.h.split_features([
             ("q", "x"*1500), ("a", "b"), ("c", "d")], self.tok, 1024)
         self.assertEqual((len(train), len(held), skipped), (1, 1, 1))
+
+    def test_one_source_with_nine_replay_rows_fails_closed(self):
+        replay = [(f"replay {i}", "answer") for i in range(9)]
+        with self.assertRaisesRegex(ValueError, "two usable distinct source"):
+            self.h.split_features([("धर्म क्या है?", "धर्म उत्तर")], self.tok, 1024,
+                                  replay_samples=replay)
+
+    def test_mixed_source_and_replay_have_source_in_both_partitions(self):
+        replay = [(f"replay {i}", "answer") for i in range(9)]
+        source = [("धर्म क्या है?", "उत्तर 1"), ("दूसरा प्रश्न", "उत्तर 2")]
+        train, held, skipped, provenance = self.h.split_features(
+            source, self.tok, 1024, replay_samples=replay)
+        self.assertEqual(provenance, {"train_source_rows": 1, "held_out_source_rows": 1})
+        self.assertEqual(len(train) + len(held), 11)
+        self.assertEqual(skipped, 0)
+        # Confirm actual partitions contain exactly their reported source questions.
+        def count_source(rows):
+            return sum(any("\n### USER:\n" + question + "\n### ASSISTANT:\n" in
+                           self.tok.decode(row["input_ids"]) for question, _ in source)
+                       for row in rows)
+        self.assertEqual((count_source(train), count_source(held)), (1, 1))
+
+    def test_replay_duplicates_do_not_count_as_source(self):
+        source = [("q", "a"), ("q2", "b")]
+        with self.assertRaisesRegex(ValueError, "two usable distinct source"):
+            self.h.split_features(source, self.tok, 1024, replay_samples=[(" Q ", "a")])
+
+    def test_overlong_source_does_not_count_as_heldout(self):
+        source = [("q", "a"), ("q2", "b"*1500)]
+        with self.assertRaisesRegex(ValueError, "two usable distinct source"):
+            self.h.split_features(source, self.tok, 1024,
+                                  replay_samples=[("replay", "b")])
 
     def test_model_context_never_extended(self):
         model = types.SimpleNamespace(config=types.SimpleNamespace(max_position_embeddings=512))

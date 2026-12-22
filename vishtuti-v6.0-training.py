@@ -83,33 +83,52 @@ def encode_example(question, answer, tokenizer, max_length):
     }
 
 
-def split_features(samples, tokenizer, max_length, seed=42):
-    """Split normalized question groups (not rows); never duplicate exact pairs."""
+def split_features(source_samples, tokenizer, max_length, seed=42, *, replay_samples=()):
+    """Keep normalized question groups apart and require source rows on both sides.
+
+    Replay is processed first: an identical source/replay pair cannot masquerade
+    as new evidence. Tags are kept only during splitting, not passed to Trainer.
+    """
     groups = {}
     seen = set()
     skipped = 0
-    for question, answer in samples:
-        question, answer = question.strip(), answer.strip()
-        key = (normalized_question(question), " ".join(answer.split()))
-        if key in seen:
-            skipped += 1
-            continue
-        seen.add(key)
-        features = encode_example(question, answer, tokenizer, max_length)
-        if features is None:
-            skipped += 1
-            continue
-        groups.setdefault(key[0], []).append(features)
+    for samples, is_source in ((replay_samples, False), (source_samples, True)):
+        for question, answer in samples:
+            question, answer = question.strip(), answer.strip()
+            key = (normalized_question(question), " ".join(answer.split()))
+            if key in seen:
+                skipped += 1
+                continue
+            features = encode_example(question, answer, tokenizer, max_length)
+            if features is None:
+                skipped += 1
+                continue
+            seen.add(key)
+            groups.setdefault(key[0], []).append((features, is_source))
     keys = sorted(groups)
-    if len(keys) < 2:
-        raise ValueError("Need at least two usable distinct question groups for a held-out split")
+    source_keys = {key for key, rows in groups.items() if any(is_source for _, is_source in rows)}
+    if len(source_keys) < 2:
+        raise ValueError("Need at least two usable distinct source question groups for train and held-out")
     import random as split_random
     split_random.Random(seed).shuffle(keys)
     held_count = max(1, len(keys) // 10)
-    held_keys = set(keys[:held_count])
-    train = [row for key in keys if key not in held_keys for row in groups[key]]
-    held = [row for key in keys if key in held_keys for row in groups[key]]
-    return train, held, skipped
+    # Reserve one source group for training and one for evaluation. Fill any
+    # extra held-out slots from the shuffled remaining groups.
+    shuffled_source = [key for key in keys if key in source_keys]
+    held_keys = {shuffled_source[0]}
+    train_reserved = shuffled_source[1]
+    for key in keys:
+        if len(held_keys) >= held_count:
+            break
+        if key != train_reserved:
+            held_keys.add(key)
+    train = [(row, is_source) for key in keys if key not in held_keys for row, is_source in groups[key]]
+    held = [(row, is_source) for key in keys if key in held_keys for row, is_source in groups[key]]
+    provenance = {"train_source_rows": sum(is_source for _, is_source in train),
+                  "held_out_source_rows": sum(is_source for _, is_source in held)}
+    if not all(provenance.values()):
+        raise ValueError("Both partitions must contain usable source Q&A; refusing replay-only training/evaluation")
+    return [row for row, _ in train], [row for row, _ in held], skipped, provenance
 
 
 def safe_context_length(model, tokenizer, cap=2048):
@@ -637,7 +656,6 @@ replay = [
 ]
 
 all_samples = replay + qa_samples
-random.Random(42).shuffle(all_samples)
 
 print(f"\n📊 कुल ट्रेनिंग उदाहरण: {len(all_samples)}")
 print(f"   - पुराने संवाद (replay): {len(replay)}")
@@ -689,12 +707,12 @@ if tokenizer.apply_chat_template(
     [{"role": "user", "content": "नमस्ते"}], tokenize=False, add_generation_prompt=True
 ) != render_prompt("नमस्ते"):
     raise ValueError("Chat template does not match the training prompt")
-if not any(encode_example(q.strip(), a.strip(), tokenizer, max_length) is not None
-           for q, a in qa_samples):
-    raise SystemExit("No source Q&A fits the model context; refusing replay-only training.")
-train_rows, eval_rows, skipped_rows = split_features(all_samples, tokenizer, max_length)
+train_rows, eval_rows, skipped_rows, provenance = split_features(
+    qa_samples, tokenizer, max_length, replay_samples=replay
+)
 print(f"Context={max_length}; training rows={len(train_rows)}; "
-      f"held-out rows={len(eval_rows)}; skipped duplicate/invalid/overlong rows={skipped_rows}")
+      f"held-out rows={len(eval_rows)}; skipped duplicate/invalid/overlong rows={skipped_rows}; "
+      f"source provenance={provenance}")
 tok_ds = Dataset.from_list(train_rows)
 eval_ds = Dataset.from_list(eval_rows)
 
@@ -737,7 +755,7 @@ tokenizer.save_pretrained(final_dir)
 with open(os.path.join(OUT_DIR, "evaluation.json"), "w", encoding="utf-8") as f:
     json.dump({"held_out_metrics": eval_metrics, "train_rows": len(train_rows),
                "held_out_rows": len(eval_rows), "skipped_rows": skipped_rows,
-               "context_length": max_length, "status": "candidate_only"},
+               "context_length": max_length, "status": "candidate_only", **provenance},
               f, ensure_ascii=False, indent=2)
 print("Candidate saved locally; no R2 upload or production promotion.")
 

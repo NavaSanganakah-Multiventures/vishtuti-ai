@@ -168,7 +168,10 @@ The historical run log above is unchanged.
   supervised. Samples that cannot fit the real model context are skipped, not
   silently truncated. No context expansion or layer copying is performed.
 - Exact normalized question-answer duplicates are removed. Normalized question
-  groups are split deterministically into training and held-out rows. The
+  groups are split deterministically into training and held-out rows. Both
+  partitions must contain distinct usable source question groups, with exact
+  replay duplicates not counted as new source data; otherwise training stops.
+  Source row counts are included in the evaluation report. The
   reported held-out loss is a diagnostic, not a capability score; paraphrases,
   shared passages and pretraining overlap may still exist.
 - The eight familiar smoke questions include training/replay examples, so they
