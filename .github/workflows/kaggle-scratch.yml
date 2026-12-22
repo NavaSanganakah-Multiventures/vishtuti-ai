@@ -1,0 +1,157 @@
+name: Vishtuti scratch Kaggle control
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Plan (offline), stage (no-run), submit (GPU), status or collect"
+        type: choice
+        options: [plan, stage, submit, status, collect]
+        default: plan
+        required: true
+      profile:
+        description: "Scratch model profile"
+        type: choice
+        options: [smoke, starter, medium, large]
+        default: large
+        required: true
+      max_length:
+        description: "Actual training length, not claimed context quality"
+        type: choice
+        options: ['32', '64', '512', '1024', '2048', '4096', '8192', '16384', '32768', '65536', '131072', '200000']
+        default: '512'
+        required: true
+      dataset_ref:
+        description: "Approved Kaggle owner/dataset slug (required to submit)"
+        type: string
+        default: ''
+      manifests_sha256:
+        description: "SHA-256 of approved three-manifest bundle"
+        type: string
+        default: ''
+      max_steps:
+        description: "Explicit optimizer-step budget for one GPU run (1–1000)"
+        type: number
+        default: 10
+      memory_budget_gib:
+        description: "Single GPU budget; do not sum two GPUs"
+        type: number
+        default: 15
+      optimizer:
+        description: "Conservative factored Adafactor or AdamW (preflight enforces budget)"
+        type: choice
+        options: [adafactor, adamw]
+        default: adafactor
+        required: true
+      confirm_submit:
+        description: "Confirm use of Kaggle GPU quota for this one run"
+        type: boolean
+        default: false
+      kernel_ref:
+        description: "Owned vishtuti-scratch-N kernel reference for status/collect"
+        type: string
+        default: ''
+  schedule:
+    - cron: '15 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+
+jobs:
+  registry:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - id: check
+        env:
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+        run: |
+          value=$(python tools/manage_kaggle_scratch.py has-active --owner "$KAGGLE_OWNER")
+          printf 'active=%s\n' "$value" >> "$GITHUB_OUTPUT"
+
+  plan:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.operation == 'plan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline preflight and package
+        env:
+          OPERATION: plan
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          PROFILE: ${{ inputs.profile }}
+          MAX_LENGTH: ${{ inputs.max_length }}
+          DATASET_REF: ${{ inputs.dataset_ref }}
+          MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
+          MEMORY_BUDGET_GIB: ${{ inputs.memory_budget_gib }}
+          OPTIMIZER: ${{ inputs.optimizer }}
+          TIMEOUT_SECONDS: ${{ vars.KAGGLE_TIMEOUT_SECONDS || '3600' }}
+        run: python tools/manage_kaggle_scratch.py workflow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scratch-plan-${{ github.run_id }}
+          path: kaggle-scratch-package/
+          if-no-files-found: error
+          retention-days: 14
+
+  remote:
+    needs: registry
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation != 'plan') ||
+       (github.event_name == 'schedule' && needs.registry.outputs.active == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned Kaggle CLI
+        run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Manage approved private kernel
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          OPERATION: ${{ github.event_name == 'schedule' && 'monitor' || inputs.operation }}
+          PROFILE: ${{ inputs.profile }}
+          MAX_LENGTH: ${{ inputs.max_length }}
+          DATASET_REF: ${{ inputs.dataset_ref }}
+          MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
+          MAX_STEPS: ${{ inputs.max_steps }}
+          MEMORY_BUDGET_GIB: ${{ inputs.memory_budget_gib }}
+          OPTIMIZER: ${{ inputs.optimizer }}
+          TIMEOUT_SECONDS: ${{ vars.KAGGLE_TIMEOUT_SECONDS || '3600' }}
+          CONFIRM_SUBMIT: ${{ inputs.confirm_submit }}
+          KERNEL_REF: ${{ inputs.kernel_ref }}
+        run: python tools/manage_kaggle_scratch.py workflow
+      - name: Retain run metadata, not model weights
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-control-${{ github.run_id }}
+          path: |
+            kaggle-scratch-package/run-request.json
+            kaggle-scratch-package/kernel-metadata.json
+            kaggle-scratch-package/preflight-report.json
+            kaggle-status-output/verified-status.json
+          if-no-files-found: ignore
+          retention-days: 30
