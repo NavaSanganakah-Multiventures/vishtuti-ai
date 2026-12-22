@@ -11,6 +11,7 @@ sys.path.insert(0,str(ROOT/"tools"))
 import pack_kaggle_corpus as pack
 import data_ledger as ledger
 import manage_kaggle_scratch as control
+from train_scratch import SPECIALS
 
 class CorpusTests(unittest.TestCase):
     def setUp(self):
@@ -68,6 +69,27 @@ class CorpusTests(unittest.TestCase):
         p.write_text('{"text":"changed","group_id":"train"}\n')
         with self.assertRaisesRegex(ValueError,"record identity"):
             self.stage(self.archive())
+
+    def test_reserved_tokens_rejected_before_private_creation(self):
+        for split in ("train","validation"):
+            for token in SPECIALS:
+                with self.subTest(split=split, token=token):
+                    p=self.files[control.DATA_FILES[split+"_data"]]
+                    original=p.read_bytes()
+                    mf=self.files[control.DATA_FILES[split+"_manifest"]]
+                    original_manifest=mf.read_bytes()
+                    try:
+                        p.write_text(json.dumps({"text":f"example {token}", "group_id":split})+"\n")
+                        m=ledger.build_manifest(p,dataset_id="corpus",version="v1",split=split,
+                            source_ref="owner fixture",license_label="owner generated",training_use_declared=split=="train")
+                        mf.write_text(json.dumps(m))
+                        with self.assertRaisesRegex(ValueError,"reserved special-token"):
+                            self.stage(self.archive())
+                    finally:
+                        p.write_bytes(original)
+                        mf.write_bytes(original_manifest)
+                        import shutil
+                        shutil.rmtree(self.root/"out",ignore_errors=True)
 
     def test_q_and_a_not_scratch_text(self):
         p=self.files[control.DATA_FILES["train_data"]]

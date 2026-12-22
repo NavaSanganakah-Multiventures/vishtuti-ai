@@ -17,6 +17,7 @@ import zipfile
 
 import data_ledger as ledger
 import manage_kaggle_scratch as control
+from train_scratch import SPECIALS
 
 # Flat names avoid Kaggle CLI subdirectory zip/tar transformations.
 FLAT = control.FLAT_DATA_FILES
@@ -50,13 +51,15 @@ def validate_rows(path: Path, manifest: dict) -> None:
             content = ledger.content_of(obj)
             if set(content) != {"text"}:
                 raise ValueError("scratch corpus must contain TEXT, not instruction Q&A")
+            if any(token in obj["text"] for token in SPECIALS):
+                raise ValueError("Source contains a reserved special-token spelling")
             if obj.get("split", manifest["split"]) != manifest["split"]:
                 raise ValueError("TEXT split does not match manifest")
             if seen >= len(manifest["records"]):
                 raise ValueError("extra record")
             record = manifest["records"][seen]
             group = obj.get("group_id")
-            group_hash = None if group is None else ledger.hash_value([manifest["group_namespace"], group])
+            group_hash = None if group is None else ledger.hash_value([manifest["group_namespace"], ledger.label(group, "group_id")])
             if record["group_sha256"] != group_hash or record["source_ref"] != obj.get("source_ref",manifest["source_ref"]):
                 raise ValueError("record provenance or group mismatch")
             if record["line_number"] != line_number or record["record_id"] != ledger.hash_value(content):
