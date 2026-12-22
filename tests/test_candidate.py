@@ -12,7 +12,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "vishtuti-v6.0-training.py"
 def load_helpers(source):
     tree = ast.parse(source)
     names = {"SYSTEM_PROMPT", "END_MARKER", "CHAT_TEMPLATE", "render_prompt",
-             "normalized_question", "has_role_marker", "encode_example",
+             "normalized_question", "has_role_marker", "exact_token_ids", "encode_example",
              "split_features", "safe_context_length"}
     nodes = [node for node in tree.body if
              (isinstance(node, ast.FunctionDef) and node.name in names) or
@@ -33,7 +33,7 @@ class CharacterTokenizer:
         assert add_special_tokens is False
         return {"input_ids": [ord(char) + 2 for char in text]}
 
-    def decode(self, ids):
+    def decode(self, ids, **kwargs):
         return "".join(chr(i - 2) for i in ids if i > 1)
 
 
@@ -57,6 +57,12 @@ class CandidateTests(unittest.TestCase):
         self.assertTrue(all(label == -100 for label in row["labels"][prefix+len(completion):]))
         self.assertEqual(self.tok.decode(row["input_ids"][:prefix]), prompt)
 
+    def test_split_preserves_answer_indentation(self):
+        rows = [("q1", "    code()\n"), ("q2", "plain")]
+        train, held, _, _ = self.h.split_features(rows, self.tok, 1024)
+        texts = [self.tok.decode(row["input_ids"]) for row in train + held]
+        self.assertTrue(any("\n### ASSISTANT:\n    code()\n\n### END" in text for text in texts))
+
     def test_exact_context_boundary_and_overlong_answer(self):
         needed = len(self.h.render_prompt("q")) + len("a\n### END") + 1
         self.assertIsNotNone(self.h.encode_example("q", "a", self.tok, needed))
@@ -73,7 +79,9 @@ class CandidateTests(unittest.TestCase):
         train, held, skipped, provenance = self.h.split_features(pairs, self.tok, 1024)
         self.assertEqual(skipped, 1)
         self.assertEqual(len(train) + len(held), 5)
-        self.assertEqual(provenance, {'train_source_rows': len(train), 'held_out_source_rows': len(held)})
+        self.assertEqual(provenance['train_source_rows'], len(train))
+        self.assertEqual(provenance['held_out_source_rows'], len(held))
+        self.assertEqual(provenance['rejected_rows']['duplicate'], 1)
         def questions(rows):
             return {self.h.normalized_question(self.tok.decode(row["input_ids"]).split(
                 "\n### USER:\n")[1].split("\n### ASSISTANT:\n")[0]) for row in rows}
@@ -104,7 +112,7 @@ class CandidateTests(unittest.TestCase):
         source = [("धर्म क्या है?", "उत्तर 1"), ("दूसरा प्रश्न", "उत्तर 2")]
         train, held, skipped, provenance = self.h.split_features(
             source, self.tok, 1024, replay_samples=replay)
-        self.assertEqual(provenance, {"train_source_rows": 1, "held_out_source_rows": 1})
+        self.assertEqual((provenance["train_source_rows"], provenance["held_out_source_rows"]), (1, 1))
         self.assertEqual(len(train) + len(held), 11)
         self.assertEqual(skipped, 0)
         # Confirm actual partitions contain exactly their reported source questions.
@@ -124,6 +132,23 @@ class CandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "two usable distinct source"):
             self.h.split_features(source, self.tok, 1024,
                                   replay_samples=[("replay", "b")])
+
+    def test_lossy_tokenizer_rejects_question_and_answer_syntax(self):
+        class LossyTokenizer(CharacterTokenizer):
+            def __call__(self, text, *, add_special_tokens):
+                return super().__call__(text.replace("\t", "").replace("{", ""),
+                                        add_special_tokens=add_special_tokens)
+        tok = LossyTokenizer()
+        reasons = {}
+        self.assertIsNone(self.h.encode_example("q\t1", "a", tok, 1024, reasons))
+        self.assertIsNone(self.h.encode_example("q", "a{b", tok, 1024, reasons))
+        self.assertEqual(reasons, {"roundtrip": 2})
+        train, held, skipped, counts = self.h.split_features(
+            [("q\t1", "a"), ("q2", "a{b"), ("q3", "a"), ("q4", "b"),
+             ("q5", "x"*1500), ("", "invalid")], tok, 1024)
+        self.assertEqual((len(train), len(held), skipped), (1, 1, 4))
+        self.assertEqual(counts["rejected_rows"], {"duplicate": 0, "invalid": 1,
+                                                  "roundtrip": 2, "overlong": 1})
 
     def test_model_context_never_extended(self):
         model = types.SimpleNamespace(config=types.SimpleNamespace(max_position_embeddings=512))

@@ -63,17 +63,31 @@ def has_role_marker(text):
                for line in text.splitlines())
 
 
-def encode_example(question, answer, tokenizer, max_length):
-    """Do not truncate away the response or END. Return None for an overlong row."""
-    if not question.strip() or not answer.strip() or has_role_marker(question) or has_role_marker(answer):
+def exact_token_ids(text, tokenizer):
+    """Return IDs only if the shipped tokenizer preserves every character."""
+    ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+    decoded = tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+    return ids if decoded == text else None
+
+
+def encode_example(question, answer, tokenizer, max_length, rejected=None):
+    """Reject incompatible examples; never silently drop characters or truncate END."""
+    def reject(reason):
+        if rejected is not None:
+            rejected[reason] = rejected.get(reason, 0) + 1
         return None
-    prompt_ids = tokenizer(render_prompt(question), add_special_tokens=False)["input_ids"]
-    completion_ids = tokenizer(answer + END_MARKER, add_special_tokens=False)["input_ids"]
+
+    if not question.strip() or not answer.strip() or has_role_marker(question) or has_role_marker(answer):
+        return reject("invalid")
+    prompt_ids = exact_token_ids(render_prompt(question), tokenizer)
+    completion_ids = exact_token_ids(answer + END_MARKER, tokenizer)
+    if prompt_ids is None or completion_ids is None:
+        return reject("roundtrip")
     if tokenizer.eos_token_id is None:
         raise ValueError("Tokenizer requires an EOS token")
     completion_ids = completion_ids + [tokenizer.eos_token_id]
     if len(prompt_ids) + len(completion_ids) > max_length:
-        return None
+        return reject("overlong")
     ids = prompt_ids + completion_ids
     padding = max_length - len(ids)
     return {
@@ -91,24 +105,25 @@ def split_features(source_samples, tokenizer, max_length, seed=42, *, replay_sam
     """
     groups = {}
     seen = set()
-    skipped = 0
+    rejected = {"duplicate": 0, "invalid": 0, "roundtrip": 0, "overlong": 0}
     for samples, is_source in ((replay_samples, False), (source_samples, True)):
         for question, answer in samples:
-            question, answer = question.strip(), answer.strip()
-            key = (normalized_question(question), " ".join(answer.split()))
+            # Preserve row text (including coding indentation) for tokenization.
+            # Normalize question only for grouping; keep answers verbatim.
+            key = (normalized_question(question), answer)
             if key in seen:
-                skipped += 1
+                rejected["duplicate"] += 1
                 continue
-            features = encode_example(question, answer, tokenizer, max_length)
+            features = encode_example(question, answer, tokenizer, max_length, rejected)
             if features is None:
-                skipped += 1
                 continue
             seen.add(key)
             groups.setdefault(key[0], []).append((features, is_source))
     keys = sorted(groups)
     source_keys = {key for key, rows in groups.items() if any(is_source for _, is_source in rows)}
     if len(source_keys) < 2:
-        raise ValueError("Need at least two usable distinct source question groups for train and held-out")
+        raise ValueError("Need at least two usable distinct source question groups for train and held-out; "
+                         f"rejected rows={rejected}")
     import random as split_random
     split_random.Random(seed).shuffle(keys)
     held_count = max(1, len(keys) // 10)
@@ -128,7 +143,8 @@ def split_features(source_samples, tokenizer, max_length, seed=42, *, replay_sam
                   "held_out_source_rows": sum(is_source for _, is_source in held)}
     if not all(provenance.values()):
         raise ValueError("Both partitions must contain usable source Q&A; refusing replay-only training/evaluation")
-    return [row for row, _ in train], [row for row, _ in held], skipped, provenance
+    provenance["rejected_rows"] = rejected
+    return [row for row, _ in train], [row for row, _ in held], sum(rejected.values()), provenance
 
 
 def safe_context_length(model, tokenizer, cap=2048):
@@ -701,6 +717,8 @@ if model.config.num_hidden_layers != 12:
     raise ValueError("Expected the original 12-layer base model")
 
 max_length = safe_context_length(model, tokenizer)
+# Persist the actual supported context instead of the tokenizer sentinel.
+tokenizer.model_max_length = max_length
 tokenizer.chat_template = CHAT_TEMPLATE
 # Fail before training if the saved inference template is not identical to training.
 if tokenizer.apply_chat_template(
@@ -803,6 +821,10 @@ print("=" * 70 + "\n")
 smoke_answers = []
 for idx, q in enumerate(test_questions, 1):
     prompt = render_prompt(q)
+    if exact_token_ids(prompt, tokenizer) is None:
+        smoke_answers.append({"question": q, "status": "tokenizer_roundtrip_failed"})
+        print(f"Tokenizer cannot preserve smoke question {idx}; not generating from corrupted input.")
+        continue
     inp = tokenizer(prompt, add_special_tokens=False, return_tensors="pt").to(DEVICE)
     budget = min(300, safe_context_length(model, tokenizer) - inp["input_ids"].shape[1])
     if budget < 1:

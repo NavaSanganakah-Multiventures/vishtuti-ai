@@ -166,7 +166,11 @@ The historical run log above is unchanged.
   already published v2.1/v5/v6 checkpoints.
 - Prompt/padding tokens are masked; the entire answer, END marker and EOS are
   supervised. Samples that cannot fit the real model context are skipped, not
-  silently truncated. No context expansion or layer copying is performed.
+  silently truncated. Exact encode/decode roundtrip is mandatory for the
+  prompt and answer, so dropped characters (including code syntax) are rejected;
+  the candidate reports separate rejection counts. Its saved tokenizer limit is
+  the actual model context rather than the unlimited tokenizer sentinel.
+  No context expansion or layer copying is performed.
 - Exact normalized question-answer duplicates are removed. Normalized question
   groups are split deterministically into training and held-out rows. Both
   partitions must contain distinct usable source question groups, with exact
@@ -175,7 +179,9 @@ The historical run log above is unchanged.
   reported held-out loss is a diagnostic, not a capability score; paraphrases,
   shared passages and pretraining overlap may still exist.
 - The eight familiar smoke questions include training/replay examples, so they
-  are **not** an independent held-out correctness benchmark. Inspect the
+  are **not** an independent held-out correctness benchmark. A smoke prompt
+  failing exact token roundtrip is recorded as incompatible, not fed to the model.
+  Inspect the
   candidate's answers separately before any release.
 - The candidate archive, held-out `evaluation.json` and `smoke_answers.json`
   remain in Kaggle output for review. Contrary to older experimental upload
