@@ -13,6 +13,7 @@
 ## Tokenization/data
 - Train fresh ByteLevel BPE using complete 256 byte alphabet, known special ID definitions, round-trip tests of Devanagari, English, Sanskrit, code punctuation and whitespace; no silent deletion or padding/truncation. Tokenizer is frozen and hash-pinned for a model lineage.
 - Approved source/licence metadata, exact/near duplicate controls and separate train/validation/test manifests; text-corpus pretraining first, instruction/Q&A stages later. Foundational 960 arithmetic seed is useful for later instruction/evaluation, not a sufficient pretraining corpus. Log actual presented train records, not just planned manifest membership.
+- Current in-memory runner and corpus staging limit each training/validation TEXT partition to 64 MiB. This is a development constraint, not sufficient for full-scale large-model pretraining; a reviewed streaming/sharded loader, larger approved corpus and evaluation are required before scale.
 - No inference from a model's output that it definitely saw a source. Uncertain historical training-data details remain unknown. Follow constitution and model/data card rules.
 
 ## GitHub and Kaggle
@@ -20,7 +21,7 @@
 - Kaggle kernels private, internet disabled, source packaged from verified main commit. No repository credentials embedded. Mounted approved dataset must match three-manifest bundle digest; trainer must verify exact source hashes independently.
 - Kaggle API token is an environment secret, not a source file or notebook parameter. Review security and actual quota before training. GitHub Actions jobs do not claim to be the Kaggle GPU execution.
 - Training artifacts stay candidate-only until independently tested, reviewed, and explicitly promoted. No auto R2 writes.
-- Resume stages must pin previous scratch checkpoint/tokenizer/config/corpus/optimizer lineage. Until verified resume logic exists, stop at the documented supported initial stage rather than create unrelated random weights and call them continuation.
+- Resume stages must pin previous scratch checkpoint/tokenizer/config/corpus/optimizer lineage. Use the approved continuation workflow only after a completed, checksummed scratch session, exact parent manifest digest, same source/tokenizer/config/optimizer and explicit additional-step budget. A next-stage change is an explicit reviewed reprocessing policy, not silent repetition or reinitialization. See [operations](../kaggle/scratch/README.md). Old incomplete sessions without a resume manifest cannot continue. No training stage bypasses the actual memory gate.
 
 ## Primary references
 - [Kaggle CLI kernels](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md) and [kernel metadata](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels_metadata.md).
