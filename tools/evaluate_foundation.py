@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 
 TO_ASCII = str.maketrans("०१२३४५६७८९", "0123456789")
-STOP_MARKERS = ("\n### END", "<|endoftext|>")
+STOP_MARKERS = ("\n### END",)
 
 
 def exact_number(answer: str, expected: int) -> bool:
@@ -19,6 +19,25 @@ def exact_number(answer: str, expected: int) -> bool:
         return False
     value = answer.translate(TO_ASCII).strip()
     return bool(re.fullmatch(r"[0-9]+", value)) and value == str(expected)
+
+
+def trim_terminating_eos(ids: list[int], eos_token_id: int | list[int] | None) -> list[int]:
+    """Remove configured EOS and any later padding by ID, not decoded spelling."""
+    if eos_token_id is None:
+        return ids
+    stops = {eos_token_id} if isinstance(eos_token_id, int) else set(eos_token_id)
+    for i, token in enumerate(ids):
+        if token in stops:
+            return ids[:i]
+    return ids
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def load_eval(manifest_path: Path, split: str) -> list[dict]:
@@ -99,6 +118,8 @@ def evaluate(checkpoint: Path, manifest: Path, output: Path, *, split: str, styl
                 selected.append(row)
                 counters[k] += 1
         rows = selected
+    if style != "legacy-v6" and system is not None:
+        raise ValueError("system prompt file is only supported for legacy-v6")
     if style != "saved-chat-template":
         format_prompt("test", style, system)
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -139,16 +160,18 @@ def evaluate(checkpoint: Path, manifest: Path, output: Path, *, split: str, styl
             y = model.generate(input_ids=x, attention_mask=torch.ones_like(x), do_sample=False,
                                max_new_tokens=max_new_tokens, repetition_penalty=1.1,
                                eos_token_id=model.config.eos_token_id, pad_token_id=model.config.pad_token_id)
-        generated = y[0, len(ids):].tolist()
+        generated = trim_terminating_eos(y[0, len(ids):].tolist(), model.config.eos_token_id)
         answer = tokenizer.decode(generated, skip_special_tokens=False)
-        for marker in STOP_MARKERS:
+        for marker in (STOP_MARKERS if style in {"saved-chat-template", "legacy-v6"} else ()):
             if marker in answer:
                 answer = answer.split(marker, 1)[0]
         evaluated.append({"group_id": row["group_id"], "operation": row["operation"],
                           "language": row["language"], "question": row["question"],
                           "expected": row["expected_integer"], "answer": answer,
                           "exact": exact_number(answer, row["expected_integer"])})
-    report = {"checkpoint": str(checkpoint), "data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    report = {"checkpoint": str(checkpoint), "checkpoint_sha256": {name: sha256_file(checkpoint / name)
+              for name in ("config.json", "tokenizer.json", "model.safetensors")},
+              "data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
               "split": split, "format": style, "max_new_tokens": max_new_tokens, "per_cell": per_cell,
               "system_prompt_sha256": hashlib.sha256(system.encode()).hexdigest() if system else None,
               "historical_training_overlap": "unknown", "summary": summarize(evaluated), "answers": evaluated}

@@ -21,6 +21,18 @@ class FoundationEvaluationTests(unittest.TestCase):
         for answer in ("14", "उत्तर 13", "13 14", "013", "13.0", "13?", "13\n14", ""):
             self.assertFalse(ev.exact_number(answer, 13))
 
+    def test_eos_removed_by_configured_id_not_hardcoded_text(self):
+        self.assertEqual(ev.trim_terminating_eos([3, 7, 42], 7), [3])
+        self.assertEqual(ev.trim_terminating_eos([3, 8, 42], [7, 8]), [3])
+        self.assertEqual(ev.trim_terminating_eos([3, 7], None), [3, 7])
+        self.assertEqual(ev.trim_terminating_eos([3, 4], 7), [3, 4])
+
+    def test_checkpoint_file_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            p = Path(temp) / "f"
+            p.write_bytes(b"abc")
+            self.assertEqual(ev.sha256_file(p), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
     def test_templates_are_explicit(self):
         self.assertEqual(ev.format_prompt("Q", "legacy-v6", "S"), "### SYSTEM:\nS\n### USER:\nQ\n### ASSISTANT:\n")
         with self.assertRaises(ValueError):
