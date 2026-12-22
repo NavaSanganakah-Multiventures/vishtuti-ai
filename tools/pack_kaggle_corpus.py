@@ -18,6 +18,7 @@ import zipfile
 import data_ledger as ledger
 import manage_kaggle_scratch as control
 from train_scratch import SPECIALS
+from prepare_text_corpus import MAX_SPLIT_BYTES, prepare
 
 # Flat names avoid Kaggle CLI subdirectory zip/tar transformations.
 FLAT = control.FLAT_DATA_FILES
@@ -84,6 +85,9 @@ def stage_zip(zip_path: Path, expected_sha: str, output: Path, dataset_ref: str,
         if len(files) != len(expected) or set(x.filename for x in files) != set(expected.values()):
             raise ValueError("corpus ZIP must contain exactly five allowed data/manifest files, never raw test text")
         expanded = sum(x.file_size for x in files)
+        if any(x.filename in (expected["train_data"], expected["validation_data"])
+               and x.file_size > MAX_SPLIT_BYTES for x in files):
+            raise ValueError("TEXT partition exceeds trainer's current 64 MiB corpus cap")
         if expanded > MAX_EXPANDED:
             raise ValueError("expanded corpus too large for current runner cap")
         if not output.parent.is_dir() or shutil.disk_usage(output.parent).free < expanded + 256 * 1024**2:
@@ -164,9 +168,21 @@ def workflow() -> None:
     # Validate request before data access.
     control.require_match(control.HEX_RE,e["CORPUS_ZIP_SHA256"],"approved ZIP hash")
     control.require_match(LICENSE,e["KAGGLE_DATA_LICENSE"],"Kaggle license name")
+    format_name=e.get("CORPUS_FORMAT","approved-zip")
+    if format_name not in {"approved-zip","approved-text-jsonl"}:
+        raise ValueError("invalid approved corpus format")
     path=Path("approved-corpus.zip");out=Path("private-kaggle-corpus")
-    fetch_r2(path,account_id=e["R2_ACCOUNT_ID"],bucket=e["R2_CORPUS_BUCKET"],object_key=e["R2_OBJECT_KEY"])
-    report=stage_zip(path,e["CORPUS_ZIP_SHA256"],out,dataset_ref,e["KAGGLE_DATA_LICENSE"])
+    input_path=path if format_name=="approved-zip" else Path("approved-source.jsonl")
+    fetch_r2(input_path,account_id=e["R2_ACCOUNT_ID"],bucket=e["R2_CORPUS_BUCKET"],object_key=e["R2_OBJECT_KEY"])
+    expected=e["CORPUS_ZIP_SHA256"]
+    preparation=None
+    if format_name=="approved-text-jsonl":
+        preparation=prepare(input_path,expected,path,e["KAGGLE_DATA_LICENSE"])
+        expected=preparation["corpus_zip_sha256"]
+    report=stage_zip(path,expected,out,dataset_ref,e["KAGGLE_DATA_LICENSE"])
+    report["approved_source_format"]=format_name
+    if preparation is not None:
+        report["source_preparation"]=preparation
     if operation=="create-private":
         control.execute(private_create_command(out))
         report["status"]="private_creation_requested_not_yet_verified"
