@@ -1,0 +1,29 @@
+# Scratch training orchestration on GitHub Actions + Kaggle
+
+The public Git repository holds code, small manifests/rules, reproducible tests and run metadata; do not include raw private corpora, tokens or model ZIPs in Git or Actions artifacts.
+
+## One-time owner setup
+
+1. In [Kaggle Settings → API](https://www.kaggle.com/settings/api), generate a new API token (revoke older exposed credentials, if applicable). Do not send the token by chat.
+2. In this repository Settings → Environments create `kaggle-control`, restrict deployments to protected/reviewed `main`, then add its secret `KAGGLE_API_TOKEN`. Optionally set repository variable `KAGGLE_OWNER` to your Kaggle username (existing project default `navasanganakah`).
+3. Upload a private, authorized, sufficiently varied **pretraining text** corpus to a Kaggle Dataset through its owner-approved workflow. Its layout must be:
+   - `train/train.jsonl` and `train/manifest.json`
+   - `validation/validation.jsonl` and `validation/manifest.json`
+   - `test/manifest.json` (audit-only metadata; never training source)
+   Manifests are from `tools/data_ledger.py`. Only use data with appropriate source rights. The dataset slug and manifest hash are workflow inputs visible to users able to view runs; do not put private identifiers or secrets in a public repository.
+4. Compute the exact manifest-bundle SHA-256 locally from that layout:
+   `python tools/manage_kaggle_scratch.py bundle-hash --dataset-root /path/to/dataset`.
+   Verify Kaggle dataset access, quota and GPU availability; workflow will fail if the actual mounted manifests differ or trainer source-data checks fail.
+
+## Operations under Actions → Vishtuti scratch Kaggle control
+
+- **plan** (default, large 1.16B profile, Adafactor, 512 actual tokens): no token, no GPU, no network to Kaggle. Preflight selected profile + actual training length and build downloadable source package from reviewed commit.
+- **stage**: publish a private **dry-run** kernel via `kaggle kernels push --no-run`. GitHub carries no data or weights. No training requested.
+- **submit**: only with dataset reference+manifest-bundle SHA, optimizer step limit and explicit confirmation. Bounded per-run timeout (repository variable `KAGGLE_TIMEOUT_SECONDS`, default 3600); fresh manual dispatch, no automated retry or training in scheduled/PR workflows. Large profile is the primary target; starter is only an infrastructure test. Factored Adafactor may reduce optimizer memory but actual free-device check can refuse the run. It packages source as exact hash-checked bytes and launches a private Kaggle kernel on one available T4 budget, with Kaggle Internet off and no runtime repo token. Model runner checks actual GPU and context limits. Inspect the resulting kernel ref and quota. GitHub concurrency serializes management requests, **not** already running remote Kaggle jobs; check no prior run is active before submitting.
+- **status**: checked owner/scratch-kernel ref.
+- **collect**: collect only the tiny request/status JSON files in a workflow artifact; verify source commit/kernel ref. No automatic model downloads/uploads. Candidate weights and training logs remain in private Kaggle working output; inspect/download them privately and register validated output digests.
+- Schedule: monitor every six hours only for explicitly registered active refs in `kaggle/scratch/runs.json` (empty initially). Add/remove references via reviewed PR when a run begins/ends. Status never starts training. Schedules can be delayed; cancel a job or check quota on Kaggle itself if needed.
+
+Workflow artifacts have bounded retention. Keep durable versioned metadata in the registry and private dataset/model storage. A successful submission does not mean training or evaluation passed. A successful candidate is not production-approved. Kaggle access and actual remote GPU execution still require the owner-configured token and one authorized run; this repo setup does not claim a live run.
+
+See [official CLI auth documentation](https://github.com/Kaggle/kaggle-cli/blob/main/docs/README.md), [kernels commands](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md), [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) and [artifacts](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts).
