@@ -27,3 +27,20 @@ The public Git repository holds code, small manifests/rules, reproducible tests 
 Workflow artifacts have bounded retention. Keep durable versioned metadata in the registry and private dataset/model storage. A successful submission does not mean training or evaluation passed. A successful candidate is not production-approved. Kaggle access and actual remote GPU execution still require the owner-configured token and one authorized run; this repo setup does not claim a live run.
 
 See [official CLI auth documentation](https://github.com/Kaggle/kaggle-cli/blob/main/docs/README.md), [kernels commands](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels.md), [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) and [artifacts](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts).
+
+## Continue a completed candidate (not another random initialization)
+
+Use **Vishtuti verified Kaggle continuation** in Actions after the previous private notebook finished successfully. Collect its status through the original workflow. The verified status report includes the expected `resume_checkpoint_manifest_sha256` for new-format candidates; the resume trainer checks actual bytes again, including weights, optimizer/RNG, tokenizer, config, dataset identity and cursor. Older checkpoints lacking the complete resume manifest/state cannot be resumed by this workflow.
+
+- Set `parent_kernel_ref` to your own completed `owner/vishtuti-scratch-<run-id>`, `parent_manifest_sha256` to that approved SHA, and supply the same corpus reference and manifest digest.
+- Set strict JSON `resume_settings`, for example:
+
+```json
+{"profile":"large","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}
+```
+
+The optimizer, profile and stage must match the previous run. `max_steps` is **additional** successful optimizer steps (1–1000). To progress to the immediately following curriculum stage, explicitly set `resume_next_stage` true and `max_length` to that next stage. Review the actual available sequence lengths, compute budget and stage policy before doing so. Never claim that a configured 200000-position limit is proven long-context learning.
+
+Start with **plan** (offline estimate, no token or GPU), then optionally **stage** (private and no-run). Only a fresh **submit** with explicit confirmation may consume GPU quota. It attaches the owner-controlled parent notebook output via the documented Kaggle `kernel_sources` property, attaches the same corpus, checks expected mount location and prior request/status identity, pins the actual resume manifest SHA, and passes explicit resume flags. It fails closed rather than silently restarting, uses a new kernel/run/output, and keeps Internet off and weights private. The original status/collect and approved monitoring operations also work on the new kernel. A mount layout or unavailable/incomplete notebook can refuse the run; this orchestration does not prove remote Kaggle access. Neither workflow automatically submits another job or promotes a model.
+
+Official [Kaggle notebook outputs](https://www.kaggle.com/docs/notebooks) and [kernel metadata](https://github.com/Kaggle/kaggle-cli/blob/main/docs/kernels_metadata.md).

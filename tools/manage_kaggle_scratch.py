@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 
-SOURCE_FILES = ("tools/train_scratch.py", "tools/scratch_model.py",
+SOURCE_FILES = ("tools/train_scratch.py", "tools/scratch_model.py", "tools/scratch_resume.py",
                 "tools/data_ledger.py", "configs/scratch_profiles.json")
 DATA_FILES = {
     "train_data": "train/train.jsonl",
@@ -94,6 +94,43 @@ def bundle_hash(root: Path) -> str:
     return sha256_bytes(canonical(values))
 
 
+def make_resume_request(*, owner: str, run_id: str, commit: str, mode: str,
+                        parent_kernel_ref: str, parent_manifest_sha256: str,
+                        dataset_ref: str, manifests_sha256: str, settings: dict,
+                        confirm_submit: bool = False, run_attempt: int = 1) -> dict:
+    """Resume never means fresh initialization. The remote trainer rechecks every parent byte."""
+    if mode not in {"plan","stage","submit"}:
+        raise ValueError("invalid resume mode")
+    fields = {"profile","max_length","max_steps","memory_budget_gib",
+              "timeout_seconds","optimizer","resume_next_stage"}
+    if not isinstance(settings, dict) or set(settings) != fields:
+        raise ValueError("resume settings must have exactly the documented fields")
+    if type(settings["resume_next_stage"]) is not bool:
+        raise ValueError("resume_next_stage must be an explicit boolean")
+    steps=settings["max_steps"]
+    if type(steps) is not int or not 1<=steps<=1000:
+        raise ValueError("resume requires 1..1000 additional optimizer steps")
+    validate_kernel_ref(owner,parent_kernel_ref)
+    require_match(HEX_RE,parent_manifest_sha256,"approved parent resume manifest SHA-256")
+    validate_dataset_ref(dataset_ref)
+    require_match(HEX_RE,manifests_sha256,"approved three-manifest bundle SHA-256")
+    # Base planner validates all shared bounds but cannot accept long fresh submits.
+    req=make_request(owner=owner,run_id=run_id,commit=commit,mode="plan",
+        profile=settings["profile"],max_length=settings["max_length"],dataset_ref=dataset_ref,
+        manifests_sha256=manifests_sha256,memory_budget_gib=settings["memory_budget_gib"],
+        timeout_seconds=settings["timeout_seconds"],optimizer=settings["optimizer"])
+    if parent_kernel_ref==req["kernel_ref"] or dataset_ref.split("/")[1]==parent_kernel_ref.split("/")[1]:
+        raise ValueError("new kernel, parent kernel and corpus must not collide")
+    training=mode=="submit"
+    if training and (confirm_submit is not True or run_attempt!=1):
+        raise ValueError("resume submit requires explicit confirmation and a fresh dispatch")
+    req.update(mode=mode,training_requested=training,max_steps=steps if training else 0,
+               accelerator="NvidiaTeslaT4" if training else None,
+               resume={"parent_kernel_ref":parent_kernel_ref,"parent_manifest_sha256":parent_manifest_sha256,
+                       "next_stage":settings["resume_next_stage"],"planned_additional_steps":steps})
+    return req
+
+
 def make_request(*, owner: str, run_id: str, commit: str, profile: str, max_length: int,
                  mode: str, dataset_ref: str = "", manifests_sha256: str = "",
                  max_steps: int = 0, memory_budget_gib: int = 15, timeout_seconds: int = 3600,
@@ -164,13 +201,74 @@ with request_path.open("x", encoding="utf-8") as file:
     file.write(json.dumps(REQUEST, sort_keys=True, indent=2) + "\n")
 status_path = WORK / "KAGGLE_RUN_STATUS.json"
 
-def finish(state):
+def finish(state, resume_digest=None):
     report = {"schema": "vishtuti-kaggle-status-v1",
               "kernel_ref": REQUEST["kernel_ref"], "source_commit": REQUEST["source_commit"],
               "state": state, "training_requested": REQUEST["training_requested"],
               "production_approved": False}
+    if resume_digest is not None:
+        report["resume_checkpoint_manifest_sha256"] = resume_digest
     with status_path.open("x", encoding="utf-8") as file:
         file.write(json.dumps(report, sort_keys=True, indent=2) + "\n")
+
+def bounded_json(root, filename):
+    path = root / filename
+    if (not path.is_file() or not path.resolve(strict=True).is_relative_to(root)
+            or path.stat().st_size > 64*1024):
+        raise ValueError("invalid prior Kaggle metadata file")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+def manifest_digest(root):
+    path = root / "RESUME_CHECKPOINT.json"
+    if (not path.is_file() or not path.resolve(strict=True).is_relative_to(root)
+            or path.stat().st_size > 16*1024**2):
+        raise ValueError("completed candidate lacks a bounded resume manifest")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def verified_parent(input_root, source):
+    resume=REQUEST["resume"]
+    owner, slug = resume["parent_kernel_ref"].split("/")
+    root = input_root.resolve(strict=True)
+    locations=(root / slug,root / "notebooks" / owner / slug,root / owner / slug)
+    found={p.resolve(strict=True) for p in locations if p.is_dir()}
+    if len(found)!=1:
+        raise ValueError("approved prior Kaggle kernel must resolve to exactly one mounted directory")
+    prior=found.pop()
+    if not prior.is_relative_to(root):
+        raise ValueError("prior kernel mount escapes input root")
+    request=bounded_json(prior,"KAGGLE_RUN_REQUEST.json")
+    status=bounded_json(prior,"KAGGLE_RUN_STATUS.json")
+    if (request.get("schema")!="vishtuti-kaggle-request-v1"
+            or status.get("schema")!="vishtuti-kaggle-status-v1"
+            or request.get("kernel_ref")!=resume["parent_kernel_ref"]
+            or status.get("kernel_ref")!=resume["parent_kernel_ref"]
+            or request.get("source_commit")!=status.get("source_commit")
+            or request.get("training_requested") is not True
+            or status.get("training_requested") is not True
+            or status.get("state")!="completed_candidate_not_promoted"
+            or status.get("production_approved") is not False
+            or request.get("dataset_ref")!=REQUEST["dataset_ref"]
+            or request.get("manifest_bundle_sha256")!=REQUEST["manifest_bundle_sha256"]
+            or request.get("profile")!=REQUEST["profile"]
+            or request.get("optimizer")!=REQUEST["optimizer"]):
+        raise ValueError("prior completed run metadata differs from approved resume request")
+    old_length=request.get("actual_training_length")
+    new_length=REQUEST["actual_training_length"]
+    if resume["next_stage"]:
+        curriculum=([32,64] if REQUEST["profile"]=="smoke" else
+                    json.loads((source/"configs/scratch_profiles.json").read_text())["curriculum"])
+        if old_length not in curriculum or new_length not in curriculum or curriculum.index(new_length)!=curriculum.index(old_length)+1:
+            raise ValueError("next-stage resume must advance exactly one stage")
+    elif old_length!=new_length:
+        raise ValueError("same-stage resume requires the prior training length")
+    candidate=(prior / ("candidate-" + slug)).resolve(strict=True)
+    if not candidate.is_dir() or not candidate.is_relative_to(prior):
+        raise ValueError("prior candidate path escaped mounted kernel")
+    digest=manifest_digest(candidate)
+    if (digest!=resume["parent_manifest_sha256"]
+            or status.get("resume_checkpoint_manifest_sha256",digest)!=digest):
+        raise ValueError("prior mounted resume manifest differs from approved digest")
+    return candidate
 
 try:
     with tempfile.TemporaryDirectory(prefix="vishtuti-reviewed-", dir=WORK) as temp:
@@ -191,7 +289,7 @@ try:
         if REQUEST["dataset_ref"]:
             owner, slug = REQUEST["dataset_ref"].split("/")
             input_root = pathlib.Path("/kaggle/input")
-            candidates = {p.resolve(strict=True) for p in (input_root / slug, input_root / "datasets" / owner / slug)
+            candidates = {p.resolve(strict=True) for p in (input_root / slug, input_root / "datasets" / owner / slug, input_root / owner / slug)
                           if p.is_dir()}
             if len(candidates) != 1:
                 raise ValueError("approved Kaggle dataset must resolve to exactly one mounted directory")
@@ -213,11 +311,23 @@ try:
             for key, path in data_paths.items():
                 args.extend(["--" + key.replace("_", "-"), str(path)])
         if REQUEST["training_requested"]:
-            output = WORK / ("candidate-" + REQUEST["kernel_ref"].split("/")[1])
+            run_slug=REQUEST["kernel_ref"].split("/")[1]
+            output = WORK / ("candidate-" + run_slug)
             args.extend(["--train", "--max-steps", str(REQUEST["max_steps"]), "--output", str(output),
-                         "--code-commit", REQUEST["source_commit"], "--device", "cuda"])
+                         "--code-commit", REQUEST["source_commit"], "--device", "cuda", "--run-id",run_slug])
+            if REQUEST.get("resume"):
+                parent=verified_parent(pathlib.Path("/kaggle/input"),source)
+                args.extend(["--resume-from",str(parent),"--resume-manifest-sha256",REQUEST["resume"]["parent_manifest_sha256"]])
+                if REQUEST["resume"]["next_stage"]:
+                    args.append("--resume-next-stage")
         subprocess.run(args, cwd=source, check=True)
-        finish("completed_candidate_not_promoted" if REQUEST["training_requested"] else "dry_run_completed")
+        if REQUEST["training_requested"]:
+            # A report records an expected digest only. The later trainer
+            # still verifies the parent manifest and every checkpoint payload.
+            digest=manifest_digest(output.resolve(strict=True))
+            finish("completed_candidate_not_promoted",digest)
+        else:
+            finish("dry_run_completed")
 except Exception:
     finish("failed")
     raise
@@ -237,7 +347,7 @@ def package(repo: Path, output: Path, request: dict) -> dict:
         "enable_gpu": bool(request["training_requested"]),
         "enable_internet": False,
         "dataset_sources": [request["dataset_ref"]] if request["dataset_ref"] else [],
-        "competition_sources": [], "kernel_sources": [], "model_sources": [],
+        "competition_sources": [], "kernel_sources": [request["resume"]["parent_kernel_ref"]] if request.get("resume") else [], "model_sources": [],
     }
     program = ("REQUEST_JSON = " + repr(json.dumps(full_request, ensure_ascii=False, sort_keys=True)) + "\n"
                + "FILES_JSON = " + repr(json.dumps(files, sort_keys=True)) + "\n"
@@ -310,6 +420,12 @@ def validate_collected(owner: str, ref: str, dest: Path) -> None:
     # Only emit safe, validated status metadata; remote files are not automatically re-shared.
     safe = {"kernel_ref": ref, "source_commit": request["source_commit"], "state": status["state"],
             "production_approved": False}
+    digest=status.get("resume_checkpoint_manifest_sha256")
+    if digest is not None:
+        require_match(HEX_RE,digest,"collected resume checkpoint manifest SHA-256")
+        if status["state"]!="completed_candidate_not_promoted":
+            raise ValueError("non-completed run cannot supply a resume manifest")
+        safe["resume_checkpoint_manifest_sha256"]=digest
     (dest / "verified-status.json").write_text(json.dumps(safe, indent=2) + "\n", encoding="utf-8")
 
 
@@ -371,6 +487,11 @@ def workflow():
                            optimizer=env.get("OPTIMIZER") or "adafactor",
                            confirm_submit=env.get("CONFIRM_SUBMIT", "").lower() == "true",
                            run_attempt=int(env.get("GITHUB_RUN_ATTEMPT", "1")))
+    preflight_and_package(repo,request)
+
+
+def preflight_and_package(repo: Path, request: dict):
+    mode=request["mode"]
     # Run the reviewed model/resource preflight before packaging or any remote submission.
     estimate = subprocess.run([sys.executable, str(repo / "tools/train_scratch.py"),
                               "--profile", request["profile"], "--max-length", str(request["actual_training_length"]),
@@ -390,10 +511,32 @@ def workflow():
         execute(push_command(bundle, request))
 
 
+def resume_workflow():
+    # Same reviewed, main-only control boundary. No secrets are available in plan.
+    env=os.environ
+    if env.get("GITHUB_REF")!="refs/heads/main":
+        raise ValueError("resume operations must run on reviewed main branch")
+    request=make_resume_request(owner=env.get("KAGGLE_OWNER") or "navasanganakah",
+        run_id=env["GITHUB_RUN_ID"],commit=env["GITHUB_SHA"],mode=env.get("OPERATION","plan"),
+        parent_kernel_ref=env["PARENT_KERNEL_REF"],parent_manifest_sha256=env["PARENT_MANIFEST_SHA256"],
+        dataset_ref=env["DATASET_REF"],manifests_sha256=env["MANIFESTS_SHA256"],
+        settings=json.loads(env["RESUME_SETTINGS"]),confirm_submit=env.get("CONFIRM_SUBMIT","").lower()=="true",
+        run_attempt=int(env.get("GITHUB_RUN_ATTEMPT","1")))
+    repo=Path.cwd()
+    # Refuse packaging resume requests until the reviewed trainer actually
+    # provides the complete CLI. It must never silently fall back to fresh.
+    help_result=subprocess.run([sys.executable,str(repo/"tools/train_scratch.py"),"--help"],
+                               cwd=repo,check=True,capture_output=True,text=True)
+    if not all(flag in help_result.stdout for flag in ("--resume-from","--resume-manifest-sha256","--resume-next-stage")):
+        raise ValueError("reviewed trainer does not yet support the resume interface")
+    preflight_and_package(repo,request)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("workflow")
+    sub.add_parser("resume-workflow")
     check = sub.add_parser("has-active")
     check.add_argument("--registry", type=Path, default=Path("kaggle/scratch/runs.json"))
     check.add_argument("--owner", default="navasanganakah")
@@ -404,5 +547,7 @@ if __name__ == "__main__":
         print(bundle_hash(args.dataset_root))
     elif args.action == "has-active":
         print("true" if active_refs(args.registry, args.owner) else "false")
+    elif args.action == "resume-workflow":
+        resume_workflow()
     else:
         workflow()
