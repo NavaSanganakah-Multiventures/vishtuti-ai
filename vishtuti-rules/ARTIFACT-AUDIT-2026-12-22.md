@@ -22,7 +22,10 @@
 | Saved chat template | उपलब्ध नहीं |
 
 `tokenizer.model_max_length` में बहुत बड़ा sentinel है; इसे वास्तविक
-context क्षमता न मानें। v1.0 tokenizer में decoder उपलब्ध नहीं मिला;
+context क्षमता न मानें। Serialized backend tokenizer truncation limits क्रमशः
+v1.0 = 1024, v1.1 = 1024, v1.2 = 896, v2.1 = 512, v6.1 = 2048 हैं।
+अर्थात पुराने tokenizer की सीमा वास्तविक 1024 context से कम या अधिक भी हो सकती है।
+नए candidate में implicit truncation बंद करके सीमा स्पष्ट जाँचें। v1.0 tokenizer में decoder उपलब्ध नहीं मिला;
 अन्य चार में ByteLevel decoder मिला। केवल कोई chat-format अनुमान लगा देना
 किसी पुराने version का training format सत्यापित नहीं करता।
 
@@ -51,7 +54,12 @@ Tokenizer-only परीक्षण में उन्हीं 52 अनु�
 नए rows की उपयुक्त training, पुरानी vocabulary पर regression, held-out
 और वास्तविक multilingual/coding tests, तथा स्पष्ट promotion approval आवश्यक
 हैं। पुराने checkpoint/tokenizer IDs या production artifacts को overwrite
-न करें।
+न करें। v2.1 के in-memory embedding-resize परीक्षण में input/output tables
+32,000 से 32,052 rows किए गए; नए rows मूल row-mean से initialize किए गए।
+पुराने 32,000 input/output rows bit-exact रहे और एक पुराने prompt पर
+पुराने 32,000 logits का अधिकतम absolute difference 0.0 मिला। यह केवल
+एक नियंत्रित, untrained in-memory compatibility परीक्षण है; कोई weights
+save या training नहीं हुई और गुणवत्ता की गारंटी नहीं है।
 
 इस audit से किसी नए weights की training, R2 upload, production promotion
 या पुराने सभी checkpoints की उत्तर-गुणवत्ता सत्यापित होने का दावा नहीं है।
