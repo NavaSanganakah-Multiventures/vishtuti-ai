@@ -21,6 +21,12 @@ class FoundationEvaluationTests(unittest.TestCase):
         for answer in ("14", "उत्तर 13", "13 14", "013", "13.0", "13?", "13\n14", ""):
             self.assertFalse(ev.exact_number(answer, 13))
 
+    def test_only_known_absent_decoder_is_repaired(self):
+        self.assertTrue(ev.decoder_repair_needed({"decoder":None,"pre_tokenizer":{"type":"ByteLevel"}}))
+        self.assertFalse(ev.decoder_repair_needed({"decoder":{"type":"Metaspace"},"pre_tokenizer":{"type":"Metaspace"}}))
+        self.assertFalse(ev.decoder_repair_needed({"decoder":{"type":"ByteLevel"},"pre_tokenizer":{"type":"ByteLevel"}}))
+        self.assertFalse(ev.decoder_repair_needed({"decoder":None,"pre_tokenizer":{"type":"Whitespace"}}))
+
     def test_eos_removed_by_configured_id_not_hardcoded_text(self):
         self.assertEqual(ev.trim_terminating_eos([3, 7, 42], 7), [3])
         self.assertEqual(ev.trim_terminating_eos([3, 8, 42], [7, 8]), [3])

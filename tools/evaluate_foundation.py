@@ -21,6 +21,12 @@ def exact_number(answer: str, expected: int) -> bool:
     return bool(re.fullmatch(r"[0-9]+", value)) and value == str(expected)
 
 
+def decoder_repair_needed(tokenizer_config: dict) -> bool:
+    """Repair only the observed legacy ByteLevel tokenizer with no saved decoder."""
+    pre = tokenizer_config.get("pre_tokenizer")
+    return tokenizer_config.get("decoder") is None and isinstance(pre, dict) and pre.get("type") == "ByteLevel"
+
+
 def trim_terminating_eos(ids: list[int], eos_token_id: int | list[int] | None) -> list[int]:
     """Remove configured EOS and any later padding by ID, not decoded spelling."""
     if eos_token_id is None:
@@ -140,8 +146,11 @@ def evaluate(checkpoint: Path, manifest: Path, output: Path, *, split: str, styl
     from tokenizers import Tokenizer, decoders
     from transformers import LlamaForCausalLM, PreTrainedTokenizerFast
     torch.set_num_threads(min(4, os.cpu_count() or 1))
+    tokenizer_json = json.loads((checkpoint / "tokenizer.json").read_text(encoding="utf-8"))
     tokenizer = Tokenizer.from_file(str(checkpoint / "tokenizer.json"))
-    tokenizer.decoder = decoders.ByteLevel()
+    repaired_decoder = decoder_repair_needed(tokenizer_json)
+    if repaired_decoder:
+        tokenizer.decoder = decoders.ByteLevel()
     tokenizer.no_truncation()
     template_tokenizer = None
     if style == "saved-chat-template":
@@ -185,7 +194,8 @@ def evaluate(checkpoint: Path, manifest: Path, output: Path, *, split: str, styl
               "data_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
               "split": split, "format": style, "max_new_tokens": max_new_tokens, "per_cell": per_cell,
               "system_prompt_sha256": hashlib.sha256(system.encode()).hexdigest() if system else None,
-              "historical_training_overlap": "unknown", "summary": summarize(evaluated), "answers": evaluated}
+              "historical_training_overlap": "unknown", "legacy_bytelevel_decoder_repaired": repaired_decoder,
+              "summary": summarize(evaluated), "answers": evaluated}
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8") as file:
         json.dump(report, file, ensure_ascii=False, indent=2)
