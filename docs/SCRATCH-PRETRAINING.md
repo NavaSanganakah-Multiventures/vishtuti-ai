@@ -62,7 +62,10 @@ here. The host-memory budget and source-file size are bounded too. Explicit [PyT
 uses factored second moments and no first-moment accumulator; a conservative
 single-matrix working-set estimate gives large 512 = 14.497 GiB without AMP
 (17.201 GiB with estimated AMP cache), 1024 = 14.896 GiB, and 2048 = 15.635 GiB.
-These are **unverified planning estimates, not a claim that a T4 fits or trains
+PyTorch Adafactor uses the supplied `--learning-rate` as a cap on its
+relative step size, unlike AdamW's learning-rate semantics; this is not the
+Transformers optimizer's `relative_step` API. The run records optimizer defaults
+and LR semantics explicitly. These are **unverified planning estimates, not a claim that a T4 fits or trains
 stably**. Actual free-device memory is checked before model allocation. If the
 optimizer is unavailable, the runner fails rather than silently changing
 optimizer/model. No resource estimate authorizes paid/cloud compute.
@@ -132,8 +135,10 @@ and not a billion-token distributed streaming loader.
 Each successful optimizer step appends and fsyncs actual consumed record
 segment events. Planned random initialization contains a real initial
 tensor fingerprint/config hash/seed, not an invented base checkpoint.
-Validation uses separate records and reports actual sampled segment/token
-counts and next-token loss; no test data is read. Outputs are local safetensors,
+The configured stage length is a cap, not a claim that all sequences reached it.
+The run records the actual longest successful training segment and total supervised
+tokens. Validation uses separate records and reports actual sampled segment/token
+counts, longest observed segment and next-token loss; no test data is read. Outputs are local safetensors,
 tokenizer/config/ledger artifacts and an explicit CANDIDATE_NOT_PRODUCTION
 manifest. Only a final atomic completed-run record confirms full successful
 training+validation+save+ledger verification; failed/partial output is not

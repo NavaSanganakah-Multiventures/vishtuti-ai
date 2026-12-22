@@ -240,6 +240,9 @@ def build_optimizer(name, model, torch, learning_rate):
     if name=="adafactor":
         if not hasattr(torch.optim,"Adafactor"):
             raise ValueError("Explicit Adafactor requires PyTorch with torch.optim.Adafactor; no silent fallback")
+        # PyTorch Adafactor (not Transformers Adafactor): lr caps the
+        # relative step rho_t=min(lr, 1/sqrt(t)); no relative_step kwarg.
+        # See https://docs.pytorch.org/docs/stable/generated/torch.optim.Adafactor.html
         return torch.optim.Adafactor(model.parameters(),lr=learning_rate,foreach=False)
     raise ValueError("Unsupported optimizer")
 
@@ -304,7 +307,7 @@ def run_training(args, profile, audited, estimate):
         "tokenizer_sha256":tok_sha,"dataset_manifest_sha256":report["selected_manifest_sha256"],
         "training_config":{"profile":args.profile,"optimizer":args.optimizer,"learning_rate":args.learning_rate,
             "precision":"fp16_amp" if args.amp else "fp32","max_steps":args.max_steps,
-            "stage_length":args.max_length,"validation_max_segments":args.validation_max_segments,
+            "stage_length_cap":args.max_length,"validation_max_segments":args.validation_max_segments,
             "tokenizer_training_manifest_sha256":manifests[0]["manifest_sha256"],
             "tokenizer_training_record_count":len(train_rows),"actual_vocab_size":vocab_size,
             "device":args.device,"torch_version":str(torch.__version__),
@@ -314,10 +317,16 @@ def run_training(args, profile, audited, estimate):
                 "data_ledger.py":ledger.sha_file(Path(ledger.__file__)),
                 "scratch_profiles.json":ledger.sha_file(args.profiles)}},
         "consumption":{"status":"not_run"},"output_checkpoint_sha256":None}
-    ledger.validate_run(run, manifests)
     optimizer = build_optimizer(args.optimizer,model,torch,args.learning_rate)
+    run["training_config"]["optimizer_defaults"]=optimizer.defaults
+    run["training_config"]["learning_rate_semantics"]=(
+        "PyTorch Adafactor relative-step upper bound; parameter RMS-scaled update"
+        if args.optimizer=="adafactor" else "AdamW learning rate")
+    ledger.validate_run(run, manifests)
     scaler = torch.amp.GradScaler("cuda",enabled=args.amp)
     counts = Counter()
+    supervised_training_tokens=0
+    max_observed_training_segment=0
     log_path = output/"consumption.jsonl"
     output.mkdir(exist_ok=False)
     try:
@@ -350,6 +359,8 @@ def run_training(args, profile, audited, estimate):
                 # A failure before/during step or log flush never claims completion.
                 log_successful_step(stream,rid,start,end,step)
                 counts[rid] += 1
+                supervised_training_tokens += end-start-1
+                max_observed_training_segment=max(max_observed_training_segment,end-start)
                 print(f"step {step}: loss={loss.item():.6f}; supervised_tokens={end-start-1}",flush=True)
         model.eval()
         val_sum, val_tokens = 0.0, 0
@@ -364,6 +375,7 @@ def run_training(args, profile, audited, estimate):
                 val_tokens += end-start-1
         write_json_new(output/"validation.json",{"mean_next_token_loss":val_sum/val_tokens,
             "segments_used":len(chosen),"segments_available":len(held),"supervised_tokens":val_tokens,
+            "max_observed_segment_tokens":max(end-start for _,start,end,_ in chosen),
             "test_data_read":False,"learning_verified":False})
         state = {name:t.detach().cpu().contiguous() for name,t in model.state_dict().items()}
         weights = output/"model.safetensors"
@@ -375,12 +387,17 @@ def run_training(args, profile, audited, estimate):
             raise ValueError("Saved tensor bytes differ from the trained candidate")
         run.update(status="completed",output_checkpoint_sha256=ledger.sha_file(weights),
             output_tensor_state_sha256=observed_weights,
+            actual_training_metrics={"successful_steps":sum(counts.values()),
+                "supervised_next_tokens":supervised_training_tokens,
+                "max_observed_segment_tokens":max_observed_training_segment},
             consumption={"status":"recorded","log_sha256":ledger.sha_file(log_path),
                          "presentations":[{"record_id":rid,"count":count} for rid,count in sorted(counts.items())]})
         ledger.validate_run(run,manifests,log_path)
         write_json_new(output/"CANDIDATE_NOT_PRODUCTION.json",{"status":"CANDIDATE_NOT_PRODUCTION",
             "training_and_validation_executed":True,"completed_run_record_required":True,
-            "learning_verified":False,"actual_context_stage":args.max_length,
+            "learning_verified":False,"training_stage_length_cap":args.max_length,
+            "max_observed_training_segment_tokens":max_observed_training_segment,
+            "supervised_training_tokens":supervised_training_tokens,
             "configured_max_positions":TARGET_CONTEXT,"phase":"scratch_base_pretraining",
             "test_data_read":False,"output_checkpoint_sha256":run["output_checkpoint_sha256"]})
         # Authoritative completion is the final atomic record only.
@@ -415,7 +432,8 @@ def main(argv=None):
     parser.add_argument("--cpu-threads",type=int,default=3)
     parser.add_argument("--seed",type=int,default=42)
     parser.add_argument("--optimizer",choices=("adamw","adafactor"),default="adamw")
-    parser.add_argument("--learning-rate",type=float,default=1e-4)
+    parser.add_argument("--learning-rate",type=float,default=1e-4,
+                        help="AdamW rate or PyTorch Adafactor maximum relative-step cap")
     parser.add_argument("--validation-max-segments",type=int,default=32)
     args=parser.parse_args(argv)
     try:

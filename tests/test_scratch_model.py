@@ -87,6 +87,25 @@ class ScratchModelTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(model.embedding.weight).all().item())
         self.assertFalse(torch.equal(before,model.embedding.weight))
 
+    def test_pytorch_adafactor_requested_lr_changes_update(self):
+        if not hasattr(torch.optim,"Adafactor"):
+            self.skipTest("torch.optim.Adafactor unavailable")
+        # Actual PyTorch API uses lr as a maximum relative-step cap;
+        # Transformers' relative_step argument does not apply here.
+        updates=[]
+        for lr in (1e-4,1e-3):
+            layer=torch.nn.Linear(2,2,bias=False)
+            with torch.no_grad():
+                layer.weight.fill_(1.0)
+            before=layer.weight.detach().clone()
+            layer.weight.grad=torch.ones_like(layer.weight)
+            optimizer=runner.build_optimizer("adafactor",layer,torch,lr)
+            self.assertEqual(optimizer.param_groups[0]["lr"],lr)
+            optimizer.step()
+            updates.append((before-layer.weight.detach()).abs().sum().item())
+        self.assertGreater(updates[0],0)
+        self.assertGreater(updates[1],updates[0]*2)
+
     def test_rope_rejects_position_limit(self):
         with self.assertRaisesRegex(ValueError,"position limit"):
             sm.apply_rope(torch.randn(1,1,5,8),1e6,4)
