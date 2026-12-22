@@ -24,6 +24,7 @@
 
 | फाइल | क्या है इसमें? |
 |-------|--------------|
+| [ARTIFACT-AUDIT-2026-12-22.md](ARTIFACT-AUDIT-2026-12-22.md) | पाँच वास्तविक checkpoints की config/weight/tokenizer जाँच |
 | `MODEL-LINEAGE.md` | कौन सा मॉडल रखें, कौन सा डिलीट करें |
 | `TRAINING-RULES.md` | ट्रेनिंग के सुनहरे नियम (ज़रूरी पढ़ें) |
 | `CONTEXT-RULES.md` | कॉन्टेक्ट विंडो बढ़ाने के नियम |
