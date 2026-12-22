@@ -72,9 +72,8 @@ optimizer/model. No resource estimate authorizes paid/cloud compute.
 
 Configured curriculum: **512 → 1,024 → 2,048 → 4,096 → 8,192 → 16,384 →
 32,768 → 65,536 → 131,072 → 200,000**. Initial new-weight runs are deliberately
-limited to the first three stages. Longer stages are available as **dry-run
-resource plans only**, until a verified continuation mechanism preserves
-the same model/optimizer/lineage across stages. Do not repeatedly
+limited to the first three stages. Longer stages require explicitly approved continuation preserving the same
+model/optimizer/lineage across stages, with resource checks still enforced. Do not repeatedly
 reinitialize a random model and call it progressive context training.
 At each future continuation stage, evaluate prior short-context regression,
 long-passage retrieval and causal validity with independently held-out text.
@@ -148,3 +147,60 @@ Offline tests: `python -m unittest discover -s tests -v`; tiny actual
 PyTorch reference/causality/backward checks run when local CPU PyTorch is
 available (skipped if unavailable). Base pretraining, later instruction
 training and release evaluation are separate phases.
+
+
+## Bounded-session continuation (explicit; no automatic repetition)
+
+New runs produce `RESUME_CHECKPOINT.json` **after** the verified completed run.
+It pins all candidate payload hashes, including model safetensors,
+tokenizer/config, optimizer-state.pt, actual consumption log and run/validation
+records. Keep the exact externally trusted SHA-256 printed as
+`RESUME_MANIFEST_SHA256=...` independently of the mounted candidate. A
+self-reported checksum from an untrusted replacement directory alone is
+insufficient. Preserve the previous directory without edits.
+
+To continue the same stage with additional successful optimizer steps, pass
+the same corpus and manifests, profile, stage length, device, seed, CPU
+threads, precision, optimizer and learning rate. Example add these flags to
+the original command (fresh output and new run ID):
+
+```sh
+--resume-from /local/previous-candidate \
+--resume-manifest-sha256 <TRUSTED_PARENT_MANIFEST_SHA256> \
+--train --max-steps 100 --output /local/new-session-candidate --run-id next-session
+```
+
+The default dry-run verifies the parent manifest and every payload digest,
+data manifests, settings and available same-stage cursor before model allocation.
+Actual training loads only local safetensors and checksum-verified
+`torch.load(..., weights_only=True)` optimizer/scaler/RNG state. The
+reconstructed deterministic segment order must exactly match the prior
+session log spans, and the same-stage run starts from the saved next cursor.
+Requested steps are **additional**, not total; exceeding the remaining
+segments is refused. Session consumption logs contain only new successful
+step events; cumulative optimizer steps and parent-manifest digest preserve
+chain lineage. No test corpus file is opened.
+
+For a separately approved next curriculum stage, add `--resume-next-stage`
+and the immediate next `--max-length`. This explicitly starts the verified
+corpus order at cursor zero using the **same trained model and optimizer state**
+with new chunk lengths; the replay policy is recorded rather than hidden.
+Resource preflight still applies. It does not establish 200K quality or
+authorize long/cloud/paid training. Smoke length advancement is only a fixture.
+
+If a session is interrupted or fails before the final resume manifest, its
+partial output is not a safe continuation checkpoint. Return to the most
+recent previously verified bounded session and rerun the remaining slice
+with that parent's externally trusted hash. Old candidates without optimizer
+state and a resume manifest cannot be safely continued by this tool. Model,
+tokenizer, implementation/profile hashes and ML library versions must match.
+This initial continuation contract supports one local device, not cross-GPU
+bit-exact determinism or distributed optimizer state.
+
+The real CPU resume test compares two uninterrupted steps against one step
+plus one resumed step: model tensor digest, exact ordered consumption events,
+parent lineage and cumulative optimizer counters must agree. It also checks
+explicit next-stage reprocessing and refusal of a tampered payload or
+incorrect externally supplied manifest hash. See
+`tests/test_scratch_resume.py`; CI runs the tiny fixture only when the
+required local ML dependencies are present.

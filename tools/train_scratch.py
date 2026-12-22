@@ -16,6 +16,7 @@ import random
 import sys
 
 import data_ledger as ledger
+import scratch_resume as resume
 
 TARGET_CONTEXT = 200000
 SPECIALS = ["<|endoftext|>", "<|pad|>", "<|bos|>", "<|system|>", "<|user|>", "<|assistant|>"]
@@ -88,7 +89,7 @@ def estimate_memory(p, length, corpus_bytes=0, optimizer="adamw", amp=False):
             "one_layer_math_attention_bytes": one_layer_math_attention,
             "loss_block_bytes": loss_block, "estimated_device_bytes": planned,
             "estimated_device_gib": round(planned/1024**3, 3),
-            "estimated_host_bytes": corpus_bytes*64+n*8+1024**3,
+            "estimated_host_bytes": corpus_bytes*64+n*(16 if optimizer=="adamw" else 12)+1024**3,
             "corpus_host_bytes_rough": corpus_bytes*64,
             "theoretical_receptive_range_tokens": receptive_range(p),
             "configured_max_positions": TARGET_CONTEXT, "actual_stage_length": length,
@@ -256,12 +257,12 @@ def log_successful_step(stream, rid, start, end, step):
     os.fsync(stream.fileno())
 
 
-def run_training(args, profile, audited, estimate):
+def run_training(args, profile, audited, estimate, parent=None):
     # No hidden HF/Kaggle endpoint or uploaded checkpoint.
     os.environ["HF_HUB_OFFLINE"]="1"
     os.environ["TRANSFORMERS_OFFLINE"]="1"
     import torch
-    from safetensors.torch import save_file
+    from safetensors.torch import save_file, load_file
     from safetensors import safe_open
     from scratch_model import ScratchLM
     from importlib.metadata import version
@@ -279,13 +280,32 @@ def run_training(args, profile, audited, estimate):
         raise ValueError("FP16 AMP requires explicit CUDA")
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.cpu_threads)
-    tokenizer = train_tokenizer(train_rows, profile["vocab_size"])
+    cursor=0
+    prior_optimizer_steps=0
+    if parent is None:
+        tokenizer = train_tokenizer(train_rows, profile["vocab_size"])
+        tokenizer_bytes=tokenizer.to_str().encode("utf-8")
+    else:
+        tc=parent["run"]["training_config"]
+        if (tc.get("torch_version")!=str(torch.__version__) or tc.get("tokenizers_version")!=version("tokenizers")
+                or tc.get("safetensors_version")!=version("safetensors")):
+            raise ValueError("Resume ML library versions must match parent")
+        from tokenizers import Tokenizer
+        tokenizer_bytes=(parent["directory"]/"tokenizer.json").read_bytes()
+        if hashlib.sha256(tokenizer_bytes).hexdigest()!=parent["manifest"]["payload_sha256"]["tokenizer.json"]:
+            raise ValueError("Parent tokenizer changed after checksum verification")
+        tokenizer=Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
+        old_segments=token_segments(train_rows,tokenizer,parent["manifest"]["stage_length_cap"])
+        random.Random(args.seed).shuffle(old_segments)
+        resume.verify_parent_events(parent,old_segments)
+        cursor=parent["requested_cursor"]
+        prior_optimizer_steps=parent["manifest"]["cumulative_successful_steps"]
     train = token_segments(train_rows, tokenizer, args.max_length)
     held = token_segments(validation_rows, tokenizer, args.max_length)
-    # One pass through the token segments only. Rehearsal/repeated epochs need
-    # a separate explicit policy and provenance; never silently repeat.
-    if args.max_steps > len(train):
-        raise ValueError("max-steps exceeds one pass over the verified train segments")
+    # One bounded session consumes an explicit remaining slice of a
+    # deterministic stage order. Next-stage repetition must be explicit.
+    if cursor+args.max_steps > len(train):
+        raise ValueError("Additional steps exceed remaining verified train segments")
     random.Random(args.seed).shuffle(train)
     vocab_size=tokenizer.get_vocab_size()
     if not 256+len(SPECIALS)<=vocab_size<=profile["vocab_size"]:
@@ -294,29 +314,39 @@ def run_training(args, profile, audited, estimate):
     model = ScratchLM(actual).to(args.device)
     if sum(p.numel() for p in model.parameters()) != parameter_count(actual):
         raise ValueError("Initialized parameter count differs from architecture estimate")
-    initial_digest = tensor_state_digest(model, torch)
-    tokenizer_bytes = tokenizer.to_str().encode("utf-8")
+    if parent is None:
+        initial_digest=tensor_state_digest(model,torch)
+    else:
+        weights_path=parent["directory"]/"model.safetensors"
+        if resume.file_hash(weights_path)!=parent["manifest"]["payload_sha256"]["model.safetensors"]:
+            raise ValueError("Parent model changed after checksum verification")
+        model.load_state_dict(load_file(str(weights_path),device="cpu"),strict=True)
+        if tensor_state_digest(model,torch)!=parent["run"]["output_tensor_state_sha256"]:
+            raise ValueError("Loaded parent tensor bytes disagree with last completed run")
+        initial_digest=None
     tok_sha = hashlib.sha256(tokenizer_bytes).hexdigest()
     config_bytes=ledger.canonical_json(actual)
     config_sha=hashlib.sha256(config_bytes).hexdigest()
     output = args.output.resolve()
     run = {"schema":"vishtuti-training-run-v1","run_id":args.run_id,"phase":"pretraining",
-        "status":"planned","code_commit":args.code_commit,"base_checkpoint_sha256":None,
-        "initialization":{"type":"random","seed":args.seed,"config_sha256":config_sha,
-                          "initial_weights_sha256":initial_digest},
+        "status":"planned","code_commit":args.code_commit,
+        "base_checkpoint_sha256":None if parent is None else parent["manifest"]["payload_sha256"]["model.safetensors"],
+        "resume":{"mode":"initial-random" if parent is None else parent["policy"],
+                  "stage_start_cursor":cursor,"prior_optimizer_steps":prior_optimizer_steps,
+                  "parent_manifest_sha256":None if parent is None else parent["manifest_sha256"]},
         "tokenizer_sha256":tok_sha,"dataset_manifest_sha256":report["selected_manifest_sha256"],
         "training_config":{"profile":args.profile,"optimizer":args.optimizer,"learning_rate":args.learning_rate,
             "precision":"fp16_amp" if args.amp else "fp32","max_steps":args.max_steps,
             "stage_length_cap":args.max_length,"validation_max_segments":args.validation_max_segments,
             "tokenizer_training_manifest_sha256":manifests[0]["manifest_sha256"],
             "tokenizer_training_record_count":len(train_rows),"actual_vocab_size":vocab_size,
-            "device":args.device,"torch_version":str(torch.__version__),
+            "device":args.device,"seed":args.seed,"cpu_threads":args.cpu_threads,"torch_version":str(torch.__version__),
             "tokenizers_version":version("tokenizers"),"safetensors_version":version("safetensors"),
-            "implementation_sha256":{"train_scratch.py":ledger.sha_file(Path(__file__)),
-                "scratch_model.py":ledger.sha_file(Path(__file__).with_name("scratch_model.py")),
-                "data_ledger.py":ledger.sha_file(Path(ledger.__file__)),
-                "scratch_profiles.json":ledger.sha_file(args.profiles)}},
+            "implementation_sha256":resume.implementation_hashes(args.profiles)},
         "consumption":{"status":"not_run"},"output_checkpoint_sha256":None}
+    if parent is None:
+        run["initialization"]={"type":"random","seed":args.seed,"config_sha256":config_sha,
+                               "initial_weights_sha256":initial_digest}
     optimizer = build_optimizer(args.optimizer,model,torch,args.learning_rate)
     run["training_config"]["optimizer_defaults"]=optimizer.defaults
     run["training_config"]["learning_rate_semantics"]=(
@@ -324,6 +354,12 @@ def run_training(args, profile, audited, estimate):
         if args.optimizer=="adafactor" else "AdamW learning rate")
     ledger.validate_run(run, manifests)
     scaler = torch.amp.GradScaler("cuda",enabled=args.amp)
+    if parent is not None:
+        state_path=parent["directory"]/"optimizer-state.pt"
+        if resume.file_hash(state_path)!=parent["manifest"]["payload_sha256"]["optimizer-state.pt"]:
+            raise ValueError("Parent optimizer changed after checksum verification")
+        resume.restore_optimizer(state_path,optimizer,scaler,torch,args.device,prior_optimizer_steps,
+                                 parent["manifest"]["payload_sha256"]["optimizer-state.pt"])
     counts = Counter()
     supervised_training_tokens=0
     max_observed_training_segment=0
@@ -338,7 +374,7 @@ def run_training(args, profile, audited, estimate):
             "training_phase":"base_pretraining","chat_template":None})
         model.train()
         with log_path.open("x",encoding="utf-8") as stream:
-            for step, (rid,start,end,segment) in enumerate(train[:args.max_steps],1):
+            for step, (rid,start,end,segment) in enumerate(train[cursor:cursor+args.max_steps],cursor+1):
                 ids = torch.tensor([segment],dtype=torch.long,device=args.device)
                 optimizer.zero_grad(set_to_none=True)
                 with torch.autocast(device_type=args.device,dtype=torch.float16,enabled=args.amp):
@@ -385,9 +421,12 @@ def run_training(args, profile, audited, estimate):
             observed_weights=tensor_items_digest(((name,saved.get_tensor(name)) for name in sorted(saved.keys())),torch)
         if observed_weights!=expected_weights:
             raise ValueError("Saved tensor bytes differ from the trained candidate")
+        resume.save_optimizer(output/"optimizer-state.pt",optimizer,scaler,torch,args.device,
+                              prior_optimizer_steps+args.max_steps)
         run.update(status="completed",output_checkpoint_sha256=ledger.sha_file(weights),
             output_tensor_state_sha256=observed_weights,
             actual_training_metrics={"successful_steps":sum(counts.values()),
+                "optimizer_steps_total":prior_optimizer_steps+sum(counts.values()),
                 "supervised_next_tokens":supervised_training_tokens,
                 "max_observed_segment_tokens":max_observed_training_segment},
             consumption={"status":"recorded","log_sha256":ledger.sha_file(log_path),
@@ -400,11 +439,17 @@ def run_training(args, profile, audited, estimate):
             "supervised_training_tokens":supervised_training_tokens,
             "configured_max_positions":TARGET_CONTEXT,"phase":"scratch_base_pretraining",
             "test_data_read":False,"output_checkpoint_sha256":run["output_checkpoint_sha256"]})
-        # Authoritative completion is the final atomic record only.
+        # Training completion evidence is immutable; only the following
+        # final checksummed resume manifest enables later sessions.
         write_json_new(output/"completed-run.json",run)
+        # This final checksummed checkpoint contract enables later sessions.
+        write_json_new(output/resume.MANIFEST,resume.completion_manifest(
+            output,args.max_length,cursor,cursor+args.max_steps,len(train),
+            None if parent is None else parent["manifest_sha256"],prior_optimizer_steps+args.max_steps))
+        print("RESUME_MANIFEST_SHA256="+ledger.sha_file(output/resume.MANIFEST),flush=True)
     except BaseException:
         # Partial output is never a complete run; keep real events for audit.
-        if not (output/"completed-run.json").exists():
+        if not (output/resume.MANIFEST).exists():
             try:
                 write_json_new(output/"FAILED_OR_PARTIAL.json",{"status":"failed_or_partial","learning_verified":False})
             except OSError:
@@ -422,6 +467,9 @@ def main(argv=None):
     parser.add_argument("--max-corpus-bytes",type=int,default=64*1024**2)
     for field in ("train-data","train-manifest","validation-data","validation-manifest","test-manifest"):
         parser.add_argument("--"+field,type=Path)
+    parser.add_argument("--resume-from",type=Path)
+    parser.add_argument("--resume-manifest-sha256")
+    parser.add_argument("--resume-next-stage",action="store_true")
     parser.add_argument("--train",action="store_true")
     parser.add_argument("--max-steps",type=int)
     parser.add_argument("--output",type=Path)
@@ -444,12 +492,26 @@ def main(argv=None):
                 or not math.isfinite(args.host_memory_budget_gib) or args.host_memory_budget_gib<=0):
             raise ValueError("Invalid resource budget")
         audited=audit_inputs(args)
+        if (args.resume_from is None)!=(args.resume_manifest_sha256 is None) or (
+                args.resume_next_stage and args.resume_from is None):
+            raise ValueError("Resume requires both parent directory and trusted external manifest SHA-256")
+        parent=None
+        if args.resume_from is not None:
+            if audited is None:
+                raise ValueError("Resume requires original verified train, validation and audit-only test manifests")
+            parent=resume.load_parent(args.resume_from,args.resume_manifest_sha256,audited[0],args,p,curriculum)
+            if args.output is not None and parent["directory"] in args.output.resolve().parents:
+                raise ValueError("New output must be separate from parent checkpoint")
+            if not args.resume_next_stage and args.max_steps is not None and parent["requested_cursor"]+args.max_steps>parent["manifest"]["stage_segment_count"]:
+                raise ValueError("Additional steps exceed remaining verified parent stage segments")
         estimate=estimate_memory(p,args.max_length,audited[-1] if audited else 0,args.optimizer,args.amp)
         estimate["fits_device_budget"]=estimate["estimated_device_bytes"]<=args.memory_budget_gib*1024**3
         estimate["fits_host_budget"]=estimate["estimated_host_bytes"]<=args.host_memory_budget_gib*1024**3
         print(json.dumps({"mode":"train" if args.train else "dry-run","profile":args.profile,
             "estimate":estimate,"curriculum":curriculum,
             "audit_counts":audited[1]["record_counts"] if audited else None,
+            "resume":None if parent is None else {"policy":parent["policy"],"next_segment_cursor":parent["requested_cursor"],
+                "parent_manifest_sha256":parent["manifest_sha256"]},
             "test_data_read":False,"model_allocated":False},ensure_ascii=False,indent=2),flush=True)
         if not args.train:
             return 0
@@ -459,11 +521,11 @@ def main(argv=None):
                 or args.cpu_threads<1 or args.validation_max_segments<1 or args.seed<0
                 or not math.isfinite(args.learning_rate) or args.learning_rate<=0):
             raise ValueError("Training requires explicit positive steps, fresh output parent/path, full code commit and valid settings")
-        if args.profile!="smoke" and args.max_length>2048:
+        if parent is None and args.profile!="smoke" and args.max_length>2048:
             raise ValueError("Initial random-init runs limited to 512/1024/2048; longer stages need verified continuation")
         if not estimate["fits_device_budget"] or not estimate["fits_host_budget"]:
             raise ValueError("Conservative device or host memory estimate exceeds explicit budget")
-        run_training(args,p,audited,estimate)
+        run_training(args,p,audited,estimate,parent)
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, ImportError) as error:
         print(f"Scratch run refused or incomplete: {error}",file=sys.stderr)
         return 2
