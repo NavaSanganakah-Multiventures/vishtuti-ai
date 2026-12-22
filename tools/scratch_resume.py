@@ -37,7 +37,7 @@ def load_parent(directory, trusted_hash, manifests, args, profile, curriculum):
     if file_hash(manifest_path) != trusted_hash:
         raise ValueError("Parent completion manifest SHA-256 differs")
     record = ledger.load_json(manifest_path)
-    if record.get("schema") != "vishtuti-scratch-resume-v1" or record.get("status") != "verified-local-session":
+    if not isinstance(record,dict) or record.get("schema") != "vishtuti-scratch-resume-v1" or record.get("status") != "verified-local-session":
         raise ValueError("Unsupported or incomplete resume checkpoint")
     payloads = record.get("payload_sha256")
     if not isinstance(payloads,dict) or set(payloads)!=set(PAYLOADS):
@@ -46,7 +46,7 @@ def load_parent(directory, trusted_hash, manifests, args, profile, curriculum):
         if file_hash(directory/name)!=ledger.hash_label(payloads[name],name):
             raise ValueError(f"Parent payload checksum differs: {name}")
     run = ledger.load_json(directory/"completed-run.json")
-    if run.get("status")!="completed":
+    if not isinstance(run,dict) or run.get("status")!="completed":
         raise ValueError("Only fully completed bounded sessions can resume")
     ledger.validate_run(run,manifests,directory/"consumption.jsonl")
     if run.get("output_checkpoint_sha256")!=payloads["model.safetensors"] or run.get("tokenizer_sha256")!=payloads["tokenizer.json"]:
@@ -68,8 +68,11 @@ def load_parent(directory, trusted_hash, manifests, args, profile, curriculum):
     cursor=record.get("next_segment_cursor")
     start=record.get("session_start_cursor")
     total=record.get("stage_segment_count")
+    cumulative=record.get("cumulative_successful_steps")
+    prior_steps=run.get("resume",{}).get("prior_optimizer_steps")
     metrics=run.get("actual_training_metrics",{})
-    if (any(type(x) is not int for x in (stage,cursor,start,total))
+    if (any(type(x) is not int for x in (stage,cursor,start,total,cumulative,prior_steps))
+            or prior_steps<0 or cumulative!=prior_steps+cursor-start or metrics.get("optimizer_steps_total")!=cumulative
             or not 0<=start<cursor<=total or tc.get("stage_length_cap")!=stage
             or metrics.get("successful_steps")!=cursor-start
             or run.get("resume",{}).get("stage_start_cursor")!=start):
@@ -79,7 +82,7 @@ def load_parent(directory, trusted_hash, manifests, args, profile, curriculum):
     if ancestry!=run.get("resume",{}).get("parent_manifest_sha256"):
         raise ValueError("Parent ancestry differs from completed run")
     if ancestry is None:
-        if mode!="initial-random" or start!=0 or run.get("base_checkpoint_sha256") is not None:
+        if mode!="initial-random" or start!=0 or prior_steps!=0 or run.get("base_checkpoint_sha256") is not None:
             raise ValueError("Invalid initial session ancestry")
     else:
         ledger.hash_label(ancestry,"prior resume manifest SHA-256")
@@ -122,20 +125,42 @@ def verify_parent_events(parent, ordered_segments):
             raise ValueError("Parent ordered consumption event differs from reconstructed source segment")
 
 
-def save_optimizer(path, optimizer, scaler, torch, device):
+def save_optimizer(path, optimizer, scaler, torch, device, steps):
     # Only tensors and Python primitive state dicts; loading uses weights_only.
     state={"schema":"vishtuti-optimizer-state-v1","optimizer":optimizer.state_dict(),
-           "scaler":scaler.state_dict(),"cpu_rng":torch.get_rng_state(),
+           "scaler":scaler.state_dict(),"cpu_rng":torch.get_rng_state(),"optimizer_steps_total":steps,
            "cuda_rng":torch.cuda.get_rng_state() if device=="cuda" else None}
     torch.save(state,path)
 
 
-def restore_optimizer(path, optimizer, scaler, torch, device):
-    state=torch.load(path,map_location="cpu",weights_only=True)
-    if not isinstance(state,dict) or set(state)!={"schema","optimizer","scaler","cpu_rng","cuda_rng"} or state["schema"]!="vishtuti-optimizer-state-v1":
+def restore_optimizer(path, optimizer, scaler, torch, device, expected_steps, expected_hash):
+    # Hash the same opened bytes supplied to weights-only load.
+    with path.open("rb") as stream:
+        digest=hashlib.sha256()
+        for block in iter(lambda:stream.read(1024*1024),b""):
+            digest.update(block)
+        if digest.hexdigest()!=expected_hash:
+            raise ValueError("Parent optimizer changed before safe load")
+        stream.seek(0)
+        state=torch.load(stream,map_location="cpu",weights_only=True)
+    if not isinstance(state,dict) or set(state)!={"schema","optimizer","scaler","cpu_rng","cuda_rng","optimizer_steps_total"} or state["schema"]!="vishtuti-optimizer-state-v1":
         raise ValueError("Unsupported optimizer continuation state")
     if not isinstance(state["optimizer"],dict) or not isinstance(state["scaler"],dict):
         raise ValueError("Malformed optimizer continuation state")
+    if state["optimizer_steps_total"]!=expected_steps:
+        raise ValueError("Optimizer step total disagrees with verified lineage")
+    saved_groups=state["optimizer"].get("param_groups")
+    expected_groups=optimizer.state_dict()["param_groups"]
+    if saved_groups!=expected_groups:
+        raise ValueError("Optimizer parameter groups/settings changed")
+    saved_state=state["optimizer"].get("state")
+    expected_param_ids={p for group in expected_groups for p in group["params"]}
+    if not isinstance(saved_state,dict) or set(saved_state)!=expected_param_ids:
+        raise ValueError("Optimizer state does not cover every trained parameter")
+    for param_state in saved_state.values():
+        step=param_state.get("step")
+        if not isinstance(step,torch.Tensor) or step.numel()!=1 or step.item()!=expected_steps:
+            raise ValueError("Optimizer per-parameter step counter disagrees with lineage")
     optimizer.load_state_dict(state["optimizer"])
     scaler.load_state_dict(state["scaler"])
     torch.set_rng_state(state["cpu_rng"])
@@ -147,9 +172,9 @@ def restore_optimizer(path, optimizer, scaler, torch, device):
         raise ValueError("Unexpected CUDA RNG for CPU session")
 
 
-def completion_manifest(output, stage, start, cursor, total, parent_hash):
+def completion_manifest(output, stage, start, cursor, total, parent_hash, cumulative):
     return {"schema":"vishtuti-scratch-resume-v1","status":"verified-local-session",
             "stage_length_cap":stage,"session_start_cursor":start,
             "next_segment_cursor":cursor,"stage_segment_count":total,
-            "parent_manifest_sha256":parent_hash,
+            "parent_manifest_sha256":parent_hash,"cumulative_successful_steps":cumulative,
             "payload_sha256":{name:file_hash(output/name) for name in PAYLOADS}}

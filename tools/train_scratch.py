@@ -281,6 +281,7 @@ def run_training(args, profile, audited, estimate, parent=None):
     torch.manual_seed(args.seed)
     torch.set_num_threads(args.cpu_threads)
     cursor=0
+    prior_optimizer_steps=0
     if parent is None:
         tokenizer = train_tokenizer(train_rows, profile["vocab_size"])
         tokenizer_bytes=tokenizer.to_str().encode("utf-8")
@@ -298,6 +299,7 @@ def run_training(args, profile, audited, estimate, parent=None):
         random.Random(args.seed).shuffle(old_segments)
         resume.verify_parent_events(parent,old_segments)
         cursor=parent["requested_cursor"]
+        prior_optimizer_steps=parent["manifest"]["cumulative_successful_steps"]
     train = token_segments(train_rows, tokenizer, args.max_length)
     held = token_segments(validation_rows, tokenizer, args.max_length)
     # One bounded session consumes an explicit remaining slice of a
@@ -330,7 +332,7 @@ def run_training(args, profile, audited, estimate, parent=None):
         "status":"planned","code_commit":args.code_commit,
         "base_checkpoint_sha256":None if parent is None else parent["manifest"]["payload_sha256"]["model.safetensors"],
         "resume":{"mode":"initial-random" if parent is None else parent["policy"],
-                  "stage_start_cursor":cursor,
+                  "stage_start_cursor":cursor,"prior_optimizer_steps":prior_optimizer_steps,
                   "parent_manifest_sha256":None if parent is None else parent["manifest_sha256"]},
         "tokenizer_sha256":tok_sha,"dataset_manifest_sha256":report["selected_manifest_sha256"],
         "training_config":{"profile":args.profile,"optimizer":args.optimizer,"learning_rate":args.learning_rate,
@@ -356,7 +358,8 @@ def run_training(args, profile, audited, estimate, parent=None):
         state_path=parent["directory"]/"optimizer-state.pt"
         if resume.file_hash(state_path)!=parent["manifest"]["payload_sha256"]["optimizer-state.pt"]:
             raise ValueError("Parent optimizer changed after checksum verification")
-        resume.restore_optimizer(state_path,optimizer,scaler,torch,args.device)
+        resume.restore_optimizer(state_path,optimizer,scaler,torch,args.device,prior_optimizer_steps,
+                                 parent["manifest"]["payload_sha256"]["optimizer-state.pt"])
     counts = Counter()
     supervised_training_tokens=0
     max_observed_training_segment=0
@@ -418,10 +421,12 @@ def run_training(args, profile, audited, estimate, parent=None):
             observed_weights=tensor_items_digest(((name,saved.get_tensor(name)) for name in sorted(saved.keys())),torch)
         if observed_weights!=expected_weights:
             raise ValueError("Saved tensor bytes differ from the trained candidate")
-        resume.save_optimizer(output/"optimizer-state.pt",optimizer,scaler,torch,args.device)
+        resume.save_optimizer(output/"optimizer-state.pt",optimizer,scaler,torch,args.device,
+                              prior_optimizer_steps+args.max_steps)
         run.update(status="completed",output_checkpoint_sha256=ledger.sha_file(weights),
             output_tensor_state_sha256=observed_weights,
             actual_training_metrics={"successful_steps":sum(counts.values()),
+                "optimizer_steps_total":prior_optimizer_steps+sum(counts.values()),
                 "supervised_next_tokens":supervised_training_tokens,
                 "max_observed_segment_tokens":max_observed_training_segment},
             consumption={"status":"recorded","log_sha256":ledger.sha_file(log_path),
@@ -440,7 +445,7 @@ def run_training(args, profile, audited, estimate, parent=None):
         # This final checksummed checkpoint contract enables later sessions.
         write_json_new(output/resume.MANIFEST,resume.completion_manifest(
             output,args.max_length,cursor,cursor+args.max_steps,len(train),
-            None if parent is None else parent["manifest_sha256"]))
+            None if parent is None else parent["manifest_sha256"],prior_optimizer_steps+args.max_steps))
         print("RESUME_MANIFEST_SHA256="+ledger.sha_file(output/resume.MANIFEST),flush=True)
     except BaseException:
         # Partial output is never a complete run; keep real events for audit.
