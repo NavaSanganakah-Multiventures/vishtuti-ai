@@ -74,7 +74,7 @@ def build_manifest(input_file: Path, *, dataset_id: str, version: str, split: st
     namespace = label(group_namespace if group_namespace is not None else dataset_id, "group_namespace")
     if split == "train" and not training_use_declared:
         raise ValueError("training source use must be explicitly declared by the operator")
-    records, seen = [], set()
+    records, seen, seen_questions = [], set(), set()
     # Hash the same opened bytes used for row parsing, avoiding a second-read race.
     source_hash = hashlib.sha256()
     with input_file.open("rb") as stream:
@@ -85,14 +85,20 @@ def build_manifest(input_file: Path, *, dataset_id: str, version: str, split: st
             row = json.loads(raw)
             if isinstance(row, dict) and "split" in row and row["split"] != split:
                 raise ValueError(f"record split contradicts manifest at line {line_number}")
-            digest = hash_value(content_of(row))
+            content = content_of(row)
+            digest = hash_value(content)
+            question_hash = hash_value(content["question"]) if "question" in content else None
+            if question_hash is not None and question_hash in seen_questions:
+                raise ValueError(f"repeated or conflicting question at line {line_number}")
+            if question_hash is not None:
+                seen_questions.add(question_hash)
             if digest in seen:
                 raise ValueError(f"duplicate canonical content at line {line_number}")
             seen.add(digest)
             group = row.get("group_id")
             record_source = label(row.get("source_ref", source_ref), "record source_ref")
             record = {"record_id": digest, "line_number": line_number,
-                      "source_ref": record_source, "group_sha256": None}
+                      "source_ref": record_source, "group_sha256": None, "question_sha256": question_hash}
             if group is not None:
                 record["group_sha256"] = hash_value([namespace, label(group, "group_id")])
             records.append(record)
@@ -126,7 +132,7 @@ def validate_manifest(manifest: dict) -> None:
     records = manifest.get("records")
     if not isinstance(records, list) or not records or type(manifest.get("record_count")) is not int or len(records) != manifest["record_count"]:
         raise ValueError("invalid record count")
-    seen, last = set(), 0
+    seen, question_ids, last = set(), set(), 0
     for record in records:
         if not isinstance(record, dict):
             raise ValueError("invalid record")
@@ -137,6 +143,14 @@ def validate_manifest(manifest: dict) -> None:
         seen.add(rid)
         last = line
         label(record.get("source_ref"), "record source_ref")
+        if "question_sha256" not in record:
+            raise ValueError("record lacks question fingerprint field")
+        question_hash = record["question_sha256"]
+        if question_hash is not None:
+            hash_label(question_hash, "question_sha256")
+            if question_hash in question_ids:
+                raise ValueError("repeated question in manifest")
+            question_ids.add(question_hash)
         if record.get("group_sha256") is not None:
             hash_label(record["group_sha256"], "group_sha256")
 
@@ -145,7 +159,7 @@ def audit_selection(manifests: list[dict]) -> dict:
     """Audit active inputs only, not mutually superseded snapshots in history."""
     if not manifests:
         raise ValueError("select at least one immutable manifest")
-    records, group_splits, versions, dataset_versions, manifest_ids = {}, {}, {}, {}, set()
+    records, questions, group_splits, versions, dataset_versions, dataset_namespaces, manifest_ids = {}, {}, {}, {}, {}, {}, set()
     counts = {s: 0 for s in sorted(SPLITS)}
     for manifest in manifests:
         validate_manifest(manifest)
@@ -159,12 +173,20 @@ def audit_selection(manifests: list[dict]) -> dict:
         if ds in dataset_versions and dataset_versions[ds] != manifest["dataset_version"]:
             raise ValueError("mixed versions of one dataset across selected splits")
         dataset_versions[ds] = manifest["dataset_version"]
+        if ds in dataset_namespaces and dataset_namespaces[ds] != manifest["group_namespace"]:
+            raise ValueError("group namespace must match across dataset splits")
+        dataset_namespaces[ds] = manifest["group_namespace"]
         split = manifest["split"]
         for row in manifest["records"]:
             rid = row["record_id"]
             if rid in records:
                 raise ValueError(f"duplicate canonical record across selected manifests ({records[rid]} and {split})")
             records[rid] = split
+            question_hash = row["question_sha256"]
+            if question_hash is not None and question_hash in questions:
+                raise ValueError("same canonical question appears in selected manifests (including conflicting answers)")
+            if question_hash is not None:
+                questions[question_hash] = split
             group = row.get("group_sha256")
             if group is not None and group in group_splits and group_splits[group] != split:
                 raise ValueError("related group crosses training/evaluation split")
@@ -207,7 +229,7 @@ def validate_run(run: dict, manifests: list[dict], consumption_log: Path | None 
         if not audit["record_counts"]["train"]:
             raise ValueError("planned training requires a train partition")
     elif status == "historical_unknown":
-        if not isinstance(proof, dict) or proof.get("status") != "unknown" or "presentations" in proof or consumption_log is not None:
+        if not isinstance(proof, dict) or proof.get("status") != "unknown" or set(proof) != {"status", "reason"} or consumption_log is not None:
             raise ValueError("historical run may not fabricate presentation counts")
         label(proof.get("reason"), "unknown reason")
         if run.get("output_checkpoint_sha256") is not None:
@@ -282,6 +304,8 @@ def main():
             file.write("\n")
         print(json.dumps({k: manifest[k] for k in ("manifest_sha256", "record_count", "split")}, indent=2))
     else:
+        if args.consumption_log and not args.run:
+            parser.error("--consumption-log requires --run")
         manifests = [load_json(p) for p in args.manifest]
         report = validate_run(load_json(args.run), manifests, args.consumption_log) if args.run else audit_selection(manifests)
         report.pop("record_splits", None)

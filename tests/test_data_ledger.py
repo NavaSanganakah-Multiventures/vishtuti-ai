@@ -54,10 +54,29 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"duplicate"):
             d.audit_selection([a,b])
 
+    def test_conflicting_same_question_cannot_cross_splits(self):
+        a=self.manifest("a",[{"question":"e\u0301?","answer":"one"}])
+        b=self.manifest("b",[{"question":"é?","answer":"two"}],split="test")
+        with self.assertRaisesRegex(ValueError,"same canonical question"):
+            d.audit_selection([a,b])
+
+    def test_conflicting_question_in_single_file_rejected(self):
+        with self.assertRaisesRegex(ValueError,"repeated or conflicting question"):
+            self.manifest("a",[{"question":"Q","answer":"A"},{"question":"Q","answer":"B"}])
+
     def test_relation_groups_cannot_cross_splits(self):
         a=self.manifest("a",[{"text":"2+3=5","group_id":"family"}])
         b=self.manifest("b",[{"text":"5-3=2","group_id":"family"}],split="test")
         with self.assertRaisesRegex(ValueError,"group crosses"):
+            d.audit_selection([a,b])
+
+    def test_inconsistent_group_namespace_cannot_hide_split_leakage(self):
+        a=self.manifest("a",[{"text":"2+3=5","group_id":"family"}])
+        b=self.manifest("b",[{"text":"5-3=2","group_id":"family"}],split="test")
+        b["group_namespace"]="other"
+        b["records"][0]["group_sha256"]=d.hash_value(["other","family"])
+        b["manifest_sha256"]=d.hash_value({k:v for k,v in b.items() if k!="manifest_sha256"})
+        with self.assertRaisesRegex(ValueError,"namespace"):
             d.audit_selection([a,b])
 
     def test_mixed_versions_fail(self):

@@ -11,17 +11,17 @@
   "group_namespace": "foundation-arithmetic-v1",
   "splits": {
     "train": {
-      "manifest_sha256": "ffb9478250727120e6febc8f7084c591b708fdbaa827401901a6239dbb968302",
+      "manifest_sha256": "abc967eae2bde78739bad15f70641c5fe95b2f34a856948993218f6397568fc3",
       "source_file_sha256": "d4cb7029c2a1a7a4ff26199646ab27a343e162aaca69773fcae61156a1c585d5",
       "record_count": 720
     },
     "validation": {
-      "manifest_sha256": "eaeb4929a7b238c91659d2bf451c55a960011d14c1353bd0a159966d7f20e333",
+      "manifest_sha256": "c28aa017dafb4f1c80ee3c6ac593417a8d952d2b1869e1a5a819c2bad4de9ae8",
       "source_file_sha256": "a8a596320a5423139a0d2fb3ef0f673a45df4eb57df8515cc59375a4e8927733",
       "record_count": 120
     },
     "test": {
-      "manifest_sha256": "498b538cfeae13b8254d08b8d30d248e743b189b809821beb12bfdbe8d51aa58",
+      "manifest_sha256": "5911042338fa1cc5a9a767d41d6cbe632c97dea9d058ea6c4c256dc09ab2e202",
       "source_file_sha256": "52e616778fe42eb6ecd74248efe00c4107cda82383c9f1e3746eef77f76b1fcf",
       "record_count": 120
     }
