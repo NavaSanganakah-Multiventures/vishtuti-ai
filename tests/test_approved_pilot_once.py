@@ -40,6 +40,19 @@ class ApprovedPilotOnce(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     p.check_no_manual_run()
 
+    def test_only_exact_completed_read_only_collect_allowed(self):
+        import json
+        collect={"id":51260801149,"status":"completed","conclusion":"success","run_attempt":1}
+        def check(runs,total):
+            result=SimpleNamespace(returncode=0,stdout=json.dumps({"workflow_runs":runs,"total_count":total}))
+            with patch.object(p.subprocess,"run",return_value=result):
+                p.check_no_manual_run()
+        check([collect],1)
+        for runs,total in [([],0),([collect],2),([collect,{**collect,"id":999}],2),
+                           ([{**collect,"status":"in_progress"}],1),([ {**collect,"run_attempt":2}],1)]:
+            with self.assertRaises(ValueError):
+                check(runs,total)
+
     def test_claim_conflict_does_not_read_back_or_retry(self):
         store=Mock()
         store.call.side_effect=RuntimeError("conflict")
