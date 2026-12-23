@@ -228,8 +228,10 @@ class CheckpointTests(unittest.TestCase):
         with patch.dict(os.environ,{"AWS_ACCESS_KEY_ID":"fixture","AWS_SECRET_ACCESS_KEY":"fixture"}):
             with self.assertRaisesRegex(ValueError,"R2_BUCKET is missing"):
                 c.R2("a"*32,"")
-            with self.assertRaisesRegex(ValueError,"exact lowercase bucket name"):
-                c.R2("a"*32,"https://private-endpoint.example")
+            invalid="https://private-endpoint.example"
+            with self.assertRaisesRegex(ValueError,"exact lowercase bucket name") as error:
+                c.R2("a"*32,invalid)
+            self.assertNotIn(invalid,str(error.exception))
             self.assertEqual(c.R2("a"*32," sample-bucket ").bucket,"sample-bucket")
 
     def test_connection_check_reports_kaggle_even_when_bucket_missing(self):
