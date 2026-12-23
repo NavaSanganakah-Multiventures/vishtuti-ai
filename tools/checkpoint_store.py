@@ -394,6 +394,7 @@ def workflow():
                 # Kaggle accepts only a declaration; owner verifies rights before private transfer.
                 write_new(output / "dataset-metadata.json", {"id":restored_ref,
                     "title":"Vishtuti checkpoint restore " + env["GITHUB_RUN_ID"],
+                    "description":"Private owner-controlled checkpoint; internal training continuation only, no public redistribution or release.",
                     "licenses":[{"name":"other"}]})
                 kaggle.execute(["kaggle", "datasets", "create", "-p", str(output), "--keep-tabular"])
                 write_new(Path("restore-dataset-report.json"), {"dataset_ref":restored_ref,
