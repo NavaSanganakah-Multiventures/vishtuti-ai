@@ -47,7 +47,7 @@ jobs:
           KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || vars.R2_MODEL_BUCKET }}
+          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET || vars.R2_MODEL_BUCKET || secrets.R2_MODEL_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python tools/archive_checkpoint_queue.py workflow
