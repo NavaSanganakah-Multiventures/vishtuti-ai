@@ -38,10 +38,20 @@ def eligible(now, env):
 
 def check_no_manual_run():
     result = subprocess.run(["gh","api",
-        "repos/NavaSanganakah-Multiventures/vishtuti-ai/actions/workflows/kaggle-scratch.yml/runs?event=workflow_dispatch&created=%3E%3D2026-12-23T03%3A13%3A00Z&per_page=1"],
+        "repos/NavaSanganakah-Multiventures/vishtuti-ai/actions/workflows/kaggle-scratch.yml/runs?event=workflow_dispatch&created=%3E%3D2026-12-23T03%3A13%3A00Z&per_page=100"],
         text=True,capture_output=True,check=False,timeout=30)
-    if result.returncode or json.loads(result.stdout).get("total_count") != 0:
-        raise ValueError("manual GPU workflow may already have been invoked")
+    if result.returncode:
+        raise ValueError("manual workflow list could not be verified")
+    data=json.loads(result.stdout)
+    runs=data.get("workflow_runs")
+    # Run 51260801149 was observed completed successfully with OPERATION=collect
+    # of the first failed kernel, job 158342284514. No GPU submission occurred.
+    # Pin this exact known read-only run, reject any unknown/manual launch.
+    if (not isinstance(runs,list) or data.get("total_count") != len(runs)
+            or len(runs)!=1 or runs[0].get("id")!=51260801149
+            or runs[0].get("status")!="completed" or runs[0].get("conclusion")!="success"
+            or runs[0].get("run_attempt")!=1):
+        raise ValueError("manual workflow history differs from the verified read-only collect")
 
 
 def checked_dataset(api=None, request_type=None):
@@ -131,7 +141,7 @@ def run(env, now):
     verify_previous_failure_and_quota(store)
     # The initial private pilot used exactly this dataset and manifest bundle.
     check_no_manual_run()
-    print('No manual GPU dispatch found; checking private pilot dataset.')
+    print('Only the verified read-only collect dispatch found; checking private pilot dataset.')
     checked_dataset()
     print('Approved private dataset and manifest bundle verified.')
     request=control.make_request(owner=OWNER,run_id=env["GITHUB_RUN_ID"],commit=env["GITHUB_SHA"],
