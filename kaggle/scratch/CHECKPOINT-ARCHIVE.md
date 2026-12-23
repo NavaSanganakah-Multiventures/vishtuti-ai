@@ -27,7 +27,7 @@ The original Kaggle-output continuation remains supported. If it is no longer av
 
 In **Vishtuti verified Kaggle continuation**, keep the original `parent_kernel_ref`, `parent_manifest_sha256`, original approved corpus and identical data/optimizer/model settings. Supply the new `parent_restore_dataset_ref` and `parent_archive_index_sha256` from the restore receipt. The package mounts the checkpoint dataset separately from the corpus, verifies the archive-index digest and original Kaggle metadata, then the existing trainer verifies actual payload hashes, original implementation/config/tokenizer/optimizer identity and training cursor before any tensor deserialization. Continue at the saved cursor with additional successful steps or separately authorized immediate next stage; the new checkpoint is distinct. Never copy weights into a random fresh model as a fallback.
 
-For a local restore using separate private credentials in the shell environment, set internal `R2_MODEL_BUCKET` to the value of `R2_BUCKET`, and AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY to the same bucket-scoped pair via secure environment configuration; never paste values into source or terminal history. Run:
+For a local restore using separate private credentials in the shell environment, set `R2_ACCOUNT_ID` to the same account ID and internal `R2_MODEL_BUCKET` to the value of `R2_BUCKET`, and AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY to the same bucket-scoped pair via secure environment configuration; never paste values into source or terminal history. Run:
 
 ```sh
 python tools/checkpoint_store.py restore-local --owner <owner> --kernel-ref <owner/vishtuti-scratch-ID> \
