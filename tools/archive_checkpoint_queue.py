@@ -1,5 +1,6 @@
 """Archive exactly one pre-authorized completed bounded Kaggle part. Never submit training."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -78,7 +79,9 @@ def download(ref, path, pattern):
     archive.require(bool(os.environ.get("KAGGLE_API_TOKEN")), "missing Kaggle API token")
     proc=subprocess.run(["kaggle","kernels","output",ref,"-p",str(path),"--file-pattern",pattern],
                          check=False,capture_output=True)
-    return proc.returncode==0
+    if proc.returncode != 0:
+        raise RuntimeError("Kaggle output query failed; check kernel access, status and token before retry")
+    return True
 
 
 def monitor(part, registry, owner, store, fetch=download):
@@ -86,8 +89,9 @@ def monitor(part, registry, owner, store, fetch=download):
     with tempfile.TemporaryDirectory() as tmp:
         metadata=Path(tmp)/"metadata"
         metadata.mkdir()
-        if not fetch(ref,metadata,control.STATUS_FILE_PATTERN) or not all(
-                (metadata/name).is_file() for name in archive.META):
+        if not fetch(ref,metadata,control.STATUS_FILE_PATTERN):
+            raise RuntimeError("Kaggle output query failed; do not infer pending status")
+        if not all((metadata/name).is_file() for name in archive.META):
             return {"kernel_ref":ref,"status":"awaiting_completed_kaggle_output"},None,None
         digest=check_metadata(metadata,part)
         if digest is None:
@@ -104,6 +108,12 @@ def monitor(part, registry, owner, store, fetch=download):
         inspected=archive.inspect(archive.path_map(output,owner,ref),owner,ref,digest)
         archive.require(inspected["summary"]["parent_manifest_sha256"]==part["parent_manifest_sha256"],
                         "archive parent differs from approved queue")
+        # Validate the full proposed lineage before any network write, including
+        # the registered parent, exact cursor and immediate next curriculum stage.
+        prospective=dict(inspected["summary"],archive_index_sha256=hashlib.sha256(archive.canonical(inspected)).hexdigest(),
+                         archive_prefix=archive.prefix(digest),archive_status="verified_private_r2",
+                         production_approved=False)
+        proposal=archive.register(registry,prospective)
         # A matching immutable completion index was written only after full readback;
         # avoid re-uploading completed objects while a registry proposal awaits review.
         marker=Path(tmp)/"prior-archive-index.json"
@@ -116,7 +126,7 @@ def monitor(part, registry, owner, store, fetch=download):
                             "existing archive index differs from verified Kaggle output")
             receipt=archive.restore(store,Path(tmp)/"verified-existing",owner,ref,digest,
                                     archive.file_digest(marker))
-        proposal=archive.register(registry,receipt)
+        archive.require(receipt==prospective,"archived receipt differs from prevalidated lineage")
         return {"kernel_ref":ref,"status":"verified_private_r2","resume_manifest_sha256":digest},receipt,proposal
 
 
