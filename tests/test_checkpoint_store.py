@@ -247,6 +247,40 @@ class CheckpointTests(unittest.TestCase):
             self.assertIn("R2_BUCKET is missing",report["r2_error"])
             self.assertNotIn("fixture-token",json.dumps(report))
 
+    def test_connection_report_serialized_and_sanitized_after_unexpected_error(self):
+        invalid="https://private-endpoint.example"
+        token="fixture-token"
+        env={"GITHUB_REF":"refs/heads/main","OPERATION":"check","R2_ACCOUNT_ID":"a"*32,
+             "R2_MODEL_BUCKET":invalid,"KAGGLE_API_TOKEN":token}
+        with tempfile.TemporaryDirectory() as temp:
+            old_cwd=os.getcwd()
+            try:
+                os.chdir(temp)
+                with patch.dict(os.environ,env,clear=True), patch.object(
+                    c.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+                    with self.assertRaises(ValueError):
+                        c.workflow()
+                raw=Path("connection-report.json").read_text()
+                report=json.loads(raw)
+                self.assertTrue(report["kaggle_api_reachable"])
+                self.assertFalse(report["r2_bucket_reachable"])
+                self.assertEqual(report["r2_error"],c.R2_BUCKET_INVALID)
+                self.assertNotIn(invalid,raw)
+                self.assertNotIn(token,raw)
+                Path("connection-report.json").unlink()
+                with patch.dict(os.environ,env,clear=True), patch.object(
+                    c,"R2",side_effect=TypeError(token)), patch.object(
+                    c.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+                    with self.assertRaises(ValueError):
+                        c.workflow()
+                raw=Path("connection-report.json").read_text()
+                report=json.loads(raw)
+                self.assertEqual(report["r2_error"],"R2 check failed")
+                self.assertTrue(report["kaggle_api_reachable"])
+                self.assertNotIn(token,raw)
+            finally:
+                os.chdir(old_cwd)
+
     def test_r2_write_is_conditional_and_readback_required(self):
         local=self.candidate/"model.safetensors"
         store=object.__new__(c.R2)
