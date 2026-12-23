@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import os
+from types import SimpleNamespace
+from unittest.mock import patch
 import sys
 from pathlib import Path
 import tempfile
@@ -38,6 +41,21 @@ class CorpusTests(unittest.TestCase):
     def stage(self,z,digest=None):
         return pack.stage_zip(z,digest or ledger.sha_file(z),self.root/"out",
                               "navasanganakah/vishtuti-scratch-data-123","other")
+
+    def test_r2_corpus_read_normalizes_bucket_whitespace(self):
+        dest=self.root/"download"
+        calls=[]
+        def fake_run(args, **kwargs):
+            calls.append(args)
+            if args[2]=="head-object":
+                return SimpleNamespace(returncode=0,stdout=json.dumps({"ContentLength":1,"ETag":"fixture"}))
+            dest.write_bytes(b"x")
+            return SimpleNamespace(returncode=0,stdout="")
+        with patch.dict(os.environ,{"AWS_ACCESS_KEY_ID":"fixture","AWS_SECRET_ACCESS_KEY":"fixture"}), patch.object(pack.subprocess,"run",side_effect=fake_run):
+            pack.fetch_r2(dest,account_id="a"*32,bucket=" fixture-bucket ",object_key="scratch-corpus/test.zip")
+        self.assertEqual(len(calls),2)
+        for args in calls:
+            self.assertEqual(args[args.index("--bucket")+1],"fixture-bucket")
 
     def test_validated_private_flat_bundle_never_contains_test_text(self):
         z=self.archive();r=self.stage(z);out=self.root/"out"

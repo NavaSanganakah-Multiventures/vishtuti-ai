@@ -20,6 +20,11 @@ MAX_JSON = 16 * 1024**2
 MAX_SMALL = 64 * 1024
 SHA = re.compile(r"[0-9a-f]{64}")
 REGISTRY_SCHEMA = "vishtuti-checkpoint-registry-v1"
+R2_ACCOUNT_ERROR = "invalid R2 account id"
+R2_BUCKET_MISSING = "R2_BUCKET is missing; configure it as a repository variable or protected environment secret"
+R2_BUCKET_INVALID = "R2_BUCKET must be the exact lowercase bucket name, not an endpoint URL"
+R2_CREDENTIALS_MISSING = "R2 credentials must be supplied through scoped environment secrets"
+R2_PROBE_FAILED = "R2 bucket access check failed"
 
 
 def require(condition, message):
@@ -199,11 +204,14 @@ class R2:
     """S3 API using reviewed AWS CLI; conditional writes never replace an object."""
     def __init__(self, account, bucket):
         require(isinstance(account, str) and re.fullmatch(r"[a-f0-9]{32}", account),
-                "invalid R2 account id")
-        require(isinstance(bucket, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket),
-                "invalid R2 model bucket")
+                R2_ACCOUNT_ERROR)
+        require(isinstance(bucket,str) and bool(bucket.strip()),
+                R2_BUCKET_MISSING)
+        bucket=bucket.strip()
+        require(re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket),
+                R2_BUCKET_INVALID)
         require(os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY"),
-                "R2 credentials must be supplied through scoped environment secrets")
+                R2_CREDENTIALS_MISSING)
         self.endpoint = "https://" + account + ".r2.cloudflarestorage.com"
         self.bucket = bucket
 
@@ -212,7 +220,7 @@ class R2:
         result = subprocess.run(["aws", "s3api", "head-bucket", "--endpoint-url", self.endpoint,
                                  "--bucket", self.bucket, "--no-cli-pager"],
                                 env=env, capture_output=True, check=False)
-        require(result.returncode == 0, "R2 bucket access check failed")
+        require(result.returncode == 0, R2_PROBE_FAILED)
 
     def call(self, operation, key, *args):
         env = dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_PAGER="", AWS_DEFAULT_REGION="auto")
@@ -365,13 +373,30 @@ def workflow():
     require(env.get("GITHUB_REF") == "refs/heads/main", "checkpoint operations require reviewed main")
     mode = env["OPERATION"]
     if mode == "check":
-        store = R2(env["R2_ACCOUNT_ID"], env["R2_MODEL_BUCKET"])
-        store.probe()
-        require(bool(env.get("KAGGLE_API_TOKEN")), "Kaggle token missing")
-        result = subprocess.run(["kaggle", "kernels", "list", "--mine"], capture_output=True, check=False)
-        require(result.returncode == 0, "Kaggle read-only API check failed")
-        write_new(Path("connection-report.json"), {"r2_bucket_reachable":True, "kaggle_api_reachable":True,
-                                                     "gpu_tested":False, "r2_write_tested":False})
+        report = {"r2_bucket_reachable":False, "kaggle_api_reachable":False,
+                  "gpu_tested":False, "r2_write_tested":False}
+        try:
+            store = R2(env.get("R2_ACCOUNT_ID",""), env.get("R2_MODEL_BUCKET",""))
+            store.probe()
+            report["r2_bucket_reachable"] = True
+        except Exception as error:
+            # Only our fixed diagnostic messages are safe to report; do not include CLI stderr.
+            allowed = {R2_ACCOUNT_ERROR,
+                       R2_BUCKET_MISSING,
+                       R2_BUCKET_INVALID,
+                       R2_CREDENTIALS_MISSING,
+                       R2_PROBE_FAILED}
+            report["r2_error"] = str(error) if str(error) in allowed else "R2 check failed"
+        try:
+            require(bool(env.get("KAGGLE_API_TOKEN")), "Kaggle token missing")
+            result = subprocess.run(["kaggle", "kernels", "list", "--mine"], capture_output=True, check=False)
+            require(result.returncode == 0, "Kaggle read-only API check failed")
+            report["kaggle_api_reachable"] = True
+        except Exception as error:
+            report["kaggle_error"] = "Kaggle token missing" if str(error)=="Kaggle token missing" else "Kaggle read-only API check failed"
+        write_new(Path("connection-report.json"), report)
+        require(report["r2_bucket_reachable"] and report["kaggle_api_reachable"],
+                "One or more read-only checks failed; see sanitized connection-report.json")
         return
     require(env.get("CONFIRM_TRANSFER") == "true" and env.get("GITHUB_RUN_ATTEMPT") == "1",
             "fresh explicitly confirmed transfer required")

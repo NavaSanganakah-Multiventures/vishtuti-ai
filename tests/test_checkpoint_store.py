@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import checkpoint_store as c
@@ -222,6 +223,63 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             k.make_resume_request(**params,parent_restore_dataset_ref="another/"+slug,
                                   parent_archive_index_sha256=receipt["archive_index_sha256"])
+
+    def test_bucket_configuration_errors_do_not_echo_value(self):
+        with patch.dict(os.environ,{"AWS_ACCESS_KEY_ID":"fixture","AWS_SECRET_ACCESS_KEY":"fixture"}):
+            with self.assertRaisesRegex(ValueError,"R2_BUCKET is missing"):
+                c.R2("a"*32,"")
+            invalid="https://private-endpoint.example"
+            with self.assertRaisesRegex(ValueError,"exact lowercase bucket name") as error:
+                c.R2("a"*32,invalid)
+            self.assertNotIn(invalid,str(error.exception))
+            self.assertEqual(c.R2("a"*32," sample-bucket ").bucket,"sample-bucket")
+
+    def test_connection_check_reports_kaggle_even_when_bucket_missing(self):
+        env={"GITHUB_REF":"refs/heads/main","OPERATION":"check","R2_ACCOUNT_ID":"a"*32,
+             "R2_MODEL_BUCKET":"","KAGGLE_API_TOKEN":"fixture-token"}
+        with patch.dict(os.environ,env,clear=True), patch.object(c.subprocess,"run",return_value=SimpleNamespace(returncode=0)) as run, patch.object(c,"write_new") as write:
+            with self.assertRaises(ValueError):
+                c.workflow()
+            run.assert_called_once()
+            report=write.call_args.args[1]
+            self.assertTrue(report["kaggle_api_reachable"])
+            self.assertFalse(report["r2_bucket_reachable"])
+            self.assertIn("R2_BUCKET is missing",report["r2_error"])
+            self.assertNotIn("fixture-token",json.dumps(report))
+
+    def test_connection_report_serialized_and_sanitized_after_unexpected_error(self):
+        invalid="https://private-endpoint.example"
+        token="fixture-token"
+        env={"GITHUB_REF":"refs/heads/main","OPERATION":"check","R2_ACCOUNT_ID":"a"*32,
+             "R2_MODEL_BUCKET":invalid,"KAGGLE_API_TOKEN":token}
+        with tempfile.TemporaryDirectory() as temp:
+            old_cwd=os.getcwd()
+            try:
+                os.chdir(temp)
+                with patch.dict(os.environ,env,clear=True), patch.object(
+                    c.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+                    with self.assertRaises(ValueError):
+                        c.workflow()
+                raw=Path("connection-report.json").read_text()
+                report=json.loads(raw)
+                self.assertTrue(report["kaggle_api_reachable"])
+                self.assertFalse(report["r2_bucket_reachable"])
+                self.assertEqual(report["r2_error"],c.R2_BUCKET_INVALID)
+                self.assertNotIn(invalid,raw)
+                self.assertNotIn(token,raw)
+                Path("connection-report.json").unlink()
+                with patch.dict(os.environ,env,clear=True), patch.object(
+                    c,"R2",side_effect=TypeError(token)), patch.object(
+                    c.subprocess,"run",return_value=SimpleNamespace(returncode=0)):
+                    with self.assertRaises(ValueError):
+                        c.workflow()
+                raw=Path("connection-report.json").read_text()
+                report=json.loads(raw)
+                self.assertEqual(report["r2_error"],"R2 check failed")
+                self.assertTrue(report["kaggle_api_reachable"])
+                self.assertNotIn(token,raw)
+            finally:
+                os.chdir(old_cwd)
 
     def test_r2_write_is_conditional_and_readback_required(self):
         local=self.candidate/"model.safetensors"
