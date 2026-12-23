@@ -70,7 +70,11 @@ jobs:
           AWS_DEFAULT_REGION: auto
           AWS_PAGER: ""
         run: python tools/checkpoint_store.py workflow
+      - name: Prepare verified registry update
+        if: inputs.operation == 'archive'
+        run: python tools/checkpoint_store.py register --registry registry/scratch-checkpoints.json --receipt checkpoint-receipt.json --output checkpoint-registry-proposal.json
       - name: Retain metadata receipts only
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: checkpoint-metadata-${{ github.run_id }}
@@ -78,5 +82,6 @@ jobs:
             connection-report.json
             checkpoint-receipt.json
             restore-dataset-report.json
-          if-no-files-found: error
+            checkpoint-registry-proposal.json
+          if-no-files-found: ignore
           retention-days: 30
