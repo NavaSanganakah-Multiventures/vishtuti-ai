@@ -104,7 +104,19 @@ def monitor(part, registry, owner, store, fetch=download):
         inspected=archive.inspect(archive.path_map(output,owner,ref),owner,ref,digest)
         archive.require(inspected["summary"]["parent_manifest_sha256"]==part["parent_manifest_sha256"],
                         "archive parent differs from approved queue")
-        receipt=archive.backup(store,output,owner,ref,digest)
+        # A matching immutable completion index was written only after full readback;
+        # avoid re-uploading completed objects while a registry proposal awaits review.
+        marker=Path(tmp)/"prior-archive-index.json"
+        try:
+            store.get(archive.prefix(digest)+archive.INDEX,marker,archive.MAX_SMALL)
+        except (KeyError,RuntimeError):
+            receipt=archive.backup(store,output,owner,ref,digest)
+        else:
+            archive.require(marker.read_bytes()==archive.canonical(inspected),
+                            "existing archive index differs from verified Kaggle output")
+            receipt=dict(inspected["summary"],archive_index_sha256=archive.file_digest(marker),
+                         archive_prefix=archive.prefix(digest),
+                         archive_status="verified_private_r2",production_approved=False)
         proposal=archive.register(registry,receipt)
         return {"kernel_ref":ref,"status":"verified_private_r2","resume_manifest_sha256":digest},receipt,proposal
 
