@@ -27,7 +27,7 @@ on:
       resume_settings:
         description: "Strict JSON: profile, max_length, additional steps, optimizer, budgets, next stage flag"
         type: string
-        default: '{"profile":"large","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}'
+        default: '{"profile":"starter","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}'
         required: true
       confirm_submit:
         description: "Confirm this one GPU continuation and its quota use"

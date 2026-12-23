@@ -17,9 +17,9 @@ The public Git repository holds code, small manifests/rules, reproducible tests 
 
 ## Operations under Actions → Vishtuti scratch Kaggle control
 
-- **plan** (default, large 1.16B profile, Adafactor, 512 actual tokens): no token, no GPU, no network to Kaggle. Preflight selected profile + actual training length and build downloadable source package from reviewed commit.
+- **plan** (default, starter ~100M profile, Adafactor, 512 actual tokens): no token, no GPU, no network to Kaggle. Preflight selected profile + actual training length and build downloadable source package from reviewed commit.
 - **stage**: publish a private **dry-run** kernel via `kaggle kernels push --no-run`. GitHub carries no data or weights. No training requested.
-- **submit**: only with dataset reference+manifest-bundle SHA, optimizer step limit and explicit confirmation. Bounded per-run timeout (repository variable `KAGGLE_TIMEOUT_SECONDS`, default 3600); fresh manual dispatch, no automated retry or training in scheduled/PR workflows. Large profile is the primary target; starter is only an infrastructure test. Factored Adafactor may reduce optimizer memory but actual free-device check can refuse the run. It packages source as exact hash-checked bytes and launches a private Kaggle kernel on one available T4 budget, with Kaggle Internet off and no runtime repo token. Model runner checks actual GPU and context limits. Inspect the resulting kernel ref and quota. GitHub concurrency serializes management requests, **not** already running remote Kaggle jobs; check no prior run is active before submitting.
+- **submit**: only with dataset reference+manifest-bundle SHA, optimizer step limit and explicit confirmation. Bounded per-run timeout (repository variable `KAGGLE_TIMEOUT_SECONDS`, default 3600); fresh manual dispatch, no automated retry or training in scheduled/PR workflows. Starter (~100M) is the owner-approved initial target; medium/large are explicit future experiments. Factored Adafactor may reduce optimizer memory but actual free-device check can refuse the run. It packages source as exact hash-checked bytes and launches a private Kaggle kernel on one available T4 budget, with Kaggle Internet off and no runtime repo token. Model runner checks actual GPU and context limits. Inspect the resulting kernel ref and quota. GitHub concurrency serializes management requests, **not** already running remote Kaggle jobs; check no prior run is active before submitting.
 - **status**: checked owner/scratch-kernel ref.
 - **collect**: collect only the tiny request/status JSON files in a workflow artifact; verify source commit/kernel ref. No automatic model downloads/uploads. Candidate weights and training logs remain in private Kaggle working output; inspect/download them privately and register validated output digests.
 - Schedule: monitor every six hours only for explicitly registered active refs in `kaggle/scratch/runs.json` (empty initially). Add/remove references via reviewed PR when a run begins/ends. Status never starts training. Schedules can be delayed; cancel a job or check quota on Kaggle itself if needed.
@@ -36,7 +36,7 @@ Use **Vishtuti verified Kaggle continuation** in Actions after the previous priv
 - Set strict JSON `resume_settings`, for example:
 
 ```json
-{"profile":"large","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}
+{"profile":"starter","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}
 ```
 
 The optimizer, profile and stage must match the previous run. `max_steps` is **additional** successful optimizer steps (1–1000). To progress to the immediately following curriculum stage, explicitly set `resume_next_stage` true and `max_length` to that next stage. Review the actual available sequence lengths, compute budget and stage policy before doing so. Never claim that a configured 200000-position limit is proven long-context learning.
