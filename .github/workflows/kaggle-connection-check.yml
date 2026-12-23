@@ -1,0 +1,41 @@
+name: Vishtuti read-only connection verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/kaggle-connection-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: kaggle-control
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Read-only R2 and Kaggle checks
+        env:
+          OPERATION: check
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || vars.R2_MODEL_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python tools/checkpoint_store.py workflow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connection-check-${{ github.run_id }}
+          path: connection-report.json
+          if-no-files-found: error
+          retention-days: 14
