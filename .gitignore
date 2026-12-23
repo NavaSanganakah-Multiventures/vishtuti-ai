@@ -9,6 +9,8 @@ __pycache__/
 
 # Model / data artifacts (R2 पर रहते हैं, repo में नहीं)
 *.zip
+*.parquet
+*approved*.jsonl
 vishtuti-v2.1-pure/
 vishtuti-v6.0-pure/
 vidur_niti_*.txt
