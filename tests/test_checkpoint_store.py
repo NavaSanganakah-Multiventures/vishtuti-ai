@@ -151,6 +151,25 @@ class CheckpointTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.validate_index(index,self.digest)
 
+    def test_consistently_invalid_profile_stage_refused(self):
+        run_path=self.candidate/"completed-run.json"
+        run=c.read_json(run_path)
+        run["training_config"]["profile"]="smoke"
+        run_path.write_bytes(c.canonical(run))
+        request_path=self.root/c.META[0]
+        request=c.read_json(request_path)
+        request["profile"]="smoke"
+        request_path.write_bytes(c.canonical(request))
+        (self.candidate/r.MANIFEST).write_bytes(c.canonical(r.completion_manifest(self.candidate,512,0,1,5,None,1)))
+        digest=c.file_digest(self.candidate/r.MANIFEST)
+        status_path=self.root/c.META[1]
+        status=c.read_json(status_path)
+        status["resume_checkpoint_manifest_sha256"]=digest
+        status_path.write_bytes(c.canonical(status))
+        with self.assertRaises(ValueError):
+            c.backup(self.store,self.root,OWNER,REF,digest)
+        self.assertFalse(self.store.objects)
+
     def test_wrong_owner_rejected_before_write(self):
         with self.assertRaises(ValueError):
             c.backup(self.store,self.root,"otherowner",REF,self.digest)
