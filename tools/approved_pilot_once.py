@@ -41,17 +41,30 @@ def check_no_manual_run():
         "repos/NavaSanganakah-Multiventures/vishtuti-ai/actions/workflows/kaggle-scratch.yml/runs?event=workflow_dispatch&created=%3E%3D2026-12-23T03%3A13%3A00Z&per_page=100"],
         text=True,capture_output=True,check=False,timeout=30)
     if result.returncode:
+        print("Manual history verification: GitHub API request unsuccessful.")
         raise ValueError("manual workflow list could not be verified")
     data=json.loads(result.stdout)
     runs=data.get("workflow_runs")
-    # Run 51260801149 was observed completed successfully with OPERATION=collect
-    # of the first failed kernel, job 158342284514. No GPU submission occurred.
-    # Pin this exact known read-only run, reject any unknown/manual launch.
-    if (not isinstance(runs,list) or data.get("total_count") != len(runs)
-            or len(runs)!=1 or runs[0].get("id")!=51260801149
-            or runs[0].get("status")!="completed" or runs[0].get("conclusion")!="success"
-            or runs[0].get("run_attempt")!=1):
-        raise ValueError("manual workflow history differs from the verified read-only collect")
+    # Runs 51260492808 (OPERATION=status, remote job 158341282078) and
+    # 51260801149 (OPERATION=collect, remote job 158342284514) were observed
+    # completed successfully as read-only monitoring of the first failed
+    # kernel. No GPU submission occurred in either. Pin exactly these two
+    # known read-only runs; reject any unknown or manual GPU launch.
+    expected_ids = {51260492808, 51260801149}
+    records_ok = (isinstance(runs, list)
+            and all(isinstance(record, dict) for record in runs)
+            and {record.get("id") for record in runs} == expected_ids
+            and all(record.get("status") == "completed"
+                    and record.get("conclusion") == "success"
+                    and record.get("run_attempt") == 1 for record in runs))
+    if not records_ok or data.get("total_count") != len(runs):
+        print("Manual history verification: response does not match the exact approved read-only runs.")
+        if isinstance(runs, list):
+            print(f"Manual history verification: returned run count={len(runs)}; total-count consistency={data.get('total_count') == len(runs)}.")
+            if len(runs) == 1 and isinstance(runs[0], dict):
+                record = runs[0]
+                print("Manual history verification: expected ID match=%s; completed=%s; success=%s; first attempt=%s." % (record.get("id") in expected_ids, record.get("status") == "completed", record.get("conclusion") == "success", record.get("run_attempt") == 1))
+        raise ValueError("manual workflow history differs from the verified read-only runs")
 
 
 def checked_dataset(api=None, request_type=None):
@@ -141,7 +154,7 @@ def run(env, now):
     verify_previous_failure_and_quota(store)
     # The initial private pilot used exactly this dataset and manifest bundle.
     check_no_manual_run()
-    print('Only the verified read-only collect dispatch found; checking private pilot dataset.')
+    print('Only the verified read-only status/collect dispatches found; checking private pilot dataset.')
     checked_dataset()
     print('Approved private dataset and manifest bundle verified.')
     request=control.make_request(owner=OWNER,run_id=env["GITHUB_RUN_ID"],commit=env["GITHUB_SHA"],

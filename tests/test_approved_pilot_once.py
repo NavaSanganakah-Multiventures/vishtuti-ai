@@ -40,18 +40,36 @@ class ApprovedPilotOnce(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     p.check_no_manual_run()
 
-    def test_only_exact_completed_read_only_collect_allowed(self):
+    def test_only_exact_completed_read_only_runs_allowed(self):
         import json
+        status={"id":51260492808,"status":"completed","conclusion":"success","run_attempt":1}
         collect={"id":51260801149,"status":"completed","conclusion":"success","run_attempt":1}
         def check(runs,total):
             result=SimpleNamespace(returncode=0,stdout=json.dumps({"workflow_runs":runs,"total_count":total}))
             with patch.object(p.subprocess,"run",return_value=result):
                 p.check_no_manual_run()
-        check([collect],1)
-        for runs,total in [([],0),([collect],2),([collect,{**collect,"id":999}],2),
-                           ([{**collect,"status":"in_progress"}],1),([ {**collect,"run_attempt":2}],1)]:
+        check([collect,status],2)
+        check([status,collect],2)
+        for runs,total in [([],0),([collect],1),([status],1),([collect,collect],2),
+                           ([collect,status],3),([collect,status,{**collect,"id":999}],3),
+                           ([{**status,"status":"in_progress"},collect],2),
+                           ([status,{**collect,"run_attempt":2}],2),
+                           ([status,{**collect,"conclusion":"failure"}],2)]:
             with self.assertRaises(ValueError):
                 check(runs,total)
+
+    def test_history_failure_diagnostic_does_not_echo_api_payload(self):
+        import json
+        result=SimpleNamespace(returncode=0,stdout=json.dumps({
+            "total_count":1, "workflow_runs":[{"id":999,"status":"untrusted-value",
+                "conclusion":"success","run_attempt":1,"private_field":"do-not-log"}]}))
+        with patch.object(p.subprocess,"run",return_value=result), patch("builtins.print") as output:
+            with self.assertRaises(ValueError):
+                p.check_no_manual_run()
+        diagnostic=" ".join(str(call) for call in output.call_args_list)
+        self.assertIn("expected ID match=False",diagnostic)
+        self.assertNotIn("untrusted-value",diagnostic)
+        self.assertNotIn("do-not-log",diagnostic)
 
     def test_claim_conflict_does_not_read_back_or_retry(self):
         store=Mock()
