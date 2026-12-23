@@ -56,6 +56,42 @@ class ApprovedPilotOnce(unittest.TestCase):
         self.assertEqual(store.call.call_count,1)
         self.assertEqual(store.get.call_count,1)
 
+    def test_checked_dataset_pins_version_and_bundle(self):
+        api=Mock()
+        api.dataset_status.return_value='{"status":"ready","current_version_number":1}'
+        client=api.build_kaggle_client.return_value.__enter__ = Mock(
+            return_value=SimpleNamespace(datasets=SimpleNamespace(dataset_api_client=Mock(
+                get_dataset=Mock(return_value=SimpleNamespace(is_private=True))))))
+        api.build_kaggle_client.return_value.__exit__=Mock(return_value=False)
+        downloaded=[]
+        def download(ref,name,temp,**kwargs):
+            downloaded.append((ref,name,kwargs))
+            (Path(temp)/name).write_bytes(b"fixture")
+        api.dataset_download_file.side_effect=download
+        with patch.object(p.control,"bundle_hash",return_value=p.MANIFEST) as digest:
+            p.checked_dataset(api,SimpleNamespace)
+        api.dataset_status.assert_called_once_with(p.REF,format="json(status,current_version_number)")
+        self.assertEqual([r[0] for r in downloaded],[p.REF+"/1"]*3)
+        self.assertEqual([r[1] for r in downloaded],[p.control.FLAT_DATA_FILES[k] for k in p.control.MANIFEST_KEYS])
+        digest.assert_called_once()
+        with patch.object(p.control,"bundle_hash",return_value="wrong"):
+            with self.assertRaisesRegex(ValueError,"manifest bundle mismatch"):
+                p.checked_dataset(api,SimpleNamespace)
+
+    def test_changed_version_refused_before_download(self):
+        api=Mock()
+        api.dataset_status.return_value='{"status":"ready","current_version_number":2}'
+        with self.assertRaises(ValueError):
+            p.checked_dataset(api,SimpleNamespace)
+        api.dataset_download_file.assert_not_called()
+
+    def test_manual_reserved_fixture_refuses(self):
+        env={"GITHUB_REF":"refs/heads/main","OPERATION":"submit","DATASET_REF":p.REF}
+        with patch.dict(os.environ,env,clear=True), patch.object(p.control,"preflight_and_package") as package:
+            with self.assertRaisesRegex(ValueError,"reserved"):
+                p.control.workflow()
+            package.assert_not_called()
+
     def test_no_network_when_ineligible(self):
         with patch.object(p,"check_no_manual_run") as manual, patch.object(p,"checked_dataset") as dataset:
             p.run(ENV,p.END)
