@@ -41,6 +41,7 @@ def check_no_manual_run():
         "repos/NavaSanganakah-Multiventures/vishtuti-ai/actions/workflows/kaggle-scratch.yml/runs?event=workflow_dispatch&created=%3E%3D2026-12-23T03%3A13%3A00Z&per_page=100"],
         text=True,capture_output=True,check=False,timeout=30)
     if result.returncode:
+        print("Manual history verification: GitHub API request unsuccessful.")
         raise ValueError("manual workflow list could not be verified")
     data=json.loads(result.stdout)
     runs=data.get("workflow_runs")
@@ -51,6 +52,12 @@ def check_no_manual_run():
             or len(runs)!=1 or runs[0].get("id")!=51260801149
             or runs[0].get("status")!="completed" or runs[0].get("conclusion")!="success"
             or runs[0].get("run_attempt")!=1):
+        print("Manual history verification: response does not match the exact approved read-only run.")
+        if isinstance(runs, list):
+            print(f"Manual history verification: returned run count={len(runs)}; total-count consistency={data.get('total_count') == len(runs)}.")
+            if len(runs) == 1 and isinstance(runs[0], dict):
+                record = runs[0]
+                print("Manual history verification: expected ID match=%s; completed=%s; success=%s; first attempt=%s." % (record.get("id") == 51260801149, record.get("status") == "completed", record.get("conclusion") == "success", record.get("run_attempt") == 1))
         raise ValueError("manual workflow history differs from the verified read-only collect")
 
 
