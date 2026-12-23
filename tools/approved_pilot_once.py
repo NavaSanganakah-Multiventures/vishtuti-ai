@@ -20,6 +20,7 @@ START = datetime(2026, 12, 23, 4, tzinfo=timezone.utc)
 END = datetime(2026, 12, 23, 10, tzinfo=timezone.utc)
 REF = OWNER + "/vishtuti-scratch-pilot-" + PILOT_ID
 CLAIM = "scratch-control/pilot-once/" + PILOT_ID + ".json"
+# The verified creation receipt is 03:13:48 UTC; use an earlier conservative cutoff.
 
 
 def eligible(now, env):
@@ -37,14 +38,17 @@ def check_no_manual_run():
         raise ValueError("manual GPU workflow may already have been invoked")
 
 
-def checked_dataset():
-    # Never accept an unverified/changed dataset or print remote responses.
-    from kaggle import api
-    from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
+def checked_dataset(api=None, request_type=None):
+    # Verified against the pinned Kaggle CLI v2.2.5 source: dataset_status supports
+    # selected JSON status/current_version_number; downloads split owner/slug/version.
+    if api is None or request_type is None:
+        from kaggle import api
+        from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
+        request_type = ApiGetDatasetRequest
     status = json.loads(api.dataset_status(REF, format="json(status,current_version_number)"))
     if status.get("status") != "ready" or status.get("current_version_number") != 1:
         raise ValueError("approved dataset is not ready at version one")
-    request = ApiGetDatasetRequest()
+    request = request_type()
     request.owner_slug, request.dataset_slug = REF.split("/")
     with api.build_kaggle_client() as client:
         result = client.datasets.dataset_api_client.get_dataset(request)
@@ -97,6 +101,7 @@ def run(env, now):
         profile="starter",max_length=512,mode="submit",dataset_ref=REF,
         manifests_sha256=MANIFEST,max_steps=5,memory_budget_gib=15,
         timeout_seconds=3600,optimizer="adafactor",confirm_submit=True,run_attempt=1)
+    request["dataset_version"] = 1
     store=archive.R2(env.get("R2_ACCOUNT_ID",""),env.get("R2_MODEL_BUCKET",""))
     def before_submit():
         if not eligible(datetime.now(timezone.utc),env):
