@@ -125,13 +125,14 @@ def stage_zip(zip_path: Path, expected_sha: str, output: Path, dataset_ref: str,
 
 def fetch_r2(path: Path, *, account_id: str, bucket: str, object_key: str) -> None:
     control.require_match(ACCOUNT, account_id, "R2 account ID")
+    bucket = bucket.strip() if isinstance(bucket, str) else bucket
     control.require_match(BUCKET, bucket, "R2 corpus bucket")
     if not isinstance(object_key, str) or not object_key.startswith("scratch-corpus/") or len(object_key) > 512 or any(ord(c) < 32 for c in object_key):
         raise ValueError("R2 object must be an approved scratch-corpus/ key")
     if path.exists():
         raise FileExistsError(path)
     if not os.environ.get("AWS_ACCESS_KEY_ID") or not os.environ.get("AWS_SECRET_ACCESS_KEY"):
-        raise ValueError("private R2 read-only credentials not configured in environment")
+        raise ValueError("private R2 read credentials not configured in environment")
     endpoint="https://"+account_id+".r2.cloudflarestorage.com"
     common=["--endpoint-url",endpoint,"--bucket",bucket,"--key",object_key]
     # Don't print raw object metadata or credentials.
