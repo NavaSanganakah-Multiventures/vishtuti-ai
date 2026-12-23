@@ -100,10 +100,11 @@ def monitor(part, registry, owner, store, fetch=download):
         if not fetch(ref,output,pattern):
             raise RuntimeError("completed part download failed; no archive claimed")
         archive.require(check_metadata(output,part)==digest,"completed metadata changed during download")
-        receipt=archive.backup(store,output,owner,ref,digest)
-        # The run's own manifest must obey the independently approved lineage.
-        archive.require(receipt["parent_manifest_sha256"]==part["parent_manifest_sha256"],
+        # The actual resume manifest must obey the independently approved lineage before any write.
+        inspected=archive.inspect(archive.path_map(output,owner,ref),owner,ref,digest)
+        archive.require(inspected["summary"]["parent_manifest_sha256"]==part["parent_manifest_sha256"],
                         "archive parent differs from approved queue")
+        receipt=archive.backup(store,output,owner,ref,digest)
         proposal=archive.register(registry,receipt)
         return {"kernel_ref":ref,"status":"verified_private_r2","resume_manifest_sha256":digest},receipt,proposal
 
