@@ -25,7 +25,9 @@ CLAIM = "scratch-control/pilot-once/" + PILOT_ID + ".json"
 
 def eligible(now, env):
     return (START <= now < END and env.get("GITHUB_REF") == "refs/heads/main"
-            and env.get("GITHUB_EVENT_NAME") == "schedule"
+            and (env.get("GITHUB_EVENT_NAME") == "schedule"
+                 or (env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+                     and env.get("CONFIRM_PILOT") == "true"))
             and env.get("GITHUB_RUN_ATTEMPT") == "1"
             and env.get("KAGGLE_OWNER") == OWNER)
 
