@@ -1,0 +1,108 @@
+{"text":"सूर्य से पृथ्वी को प्रकाश और ऊष्मा मिलती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:sun"}
+{"text":"सूर्यात् पृथिवी प्रकाशम् उष्णतां च प्राप्नोति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:sun"}
+{"text":"The Earth receives light and heat from the Sun.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:sun"}
+{"text":"चन्द्रमा पृथ्वी का प्राकृतिक उपग्रह है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:moon"}
+{"text":"चन्द्रः पृथिव्याः प्राकृतिकः उपग्रहः अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:moon"}
+{"text":"The Moon is Earth's natural satellite.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:moon"}
+{"text":"पानी जीवन के लिए आवश्यक है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:water"}
+{"text":"जलं जीवनाय आवश्यकम् अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:water"}
+{"text":"Water is essential for life.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:water"}
+{"text":"पेड़ छाया देते हैं और पक्षियों को आश्रय देते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:tree"}
+{"text":"वृक्षाः छायां यच्छन्ति, पक्षिभ्यः आश्रयं च यच्छन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:tree"}
+{"text":"Trees provide shade and shelter for birds.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:tree"}
+{"text":"पुस्तक पढ़ने से नया ज्ञान प्राप्त होता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:book"}
+{"text":"पुस्तकस्य पठनेन नूतनं ज्ञानं प्राप्यते।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:book"}
+{"text":"Reading books helps us acquire new knowledge.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:book"}
+{"text":"विद्यार्थी प्रतिदिन अभ्यास करता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:student"}
+{"text":"विद्यार्थी प्रतिदिनम् अभ्यासं करोति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:student"}
+{"text":"A student practices every day.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:student"}
+{"text":"शिक्षक उदाहरण देकर विषय समझाते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:teacher"}
+{"text":"शिक्षकः उदाहरणेन विषयं बोधयति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:teacher"}
+{"text":"A teacher explains a subject using examples.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:teacher"}
+{"text":"दो और तीन को जोड़ने पर पाँच प्राप्त होते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:numbers"}
+{"text":"द्वयोः त्रयाणां च योगः पञ्च भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:numbers"}
+{"text":"Adding two and three gives five.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:numbers"}
+{"text":"त्रिभुज की तीन भुजाएँ होती हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:triangle"}
+{"text":"त्रिभुजस्य तिस्रः भुजाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:triangle"}
+{"text":"A triangle has three sides.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:triangle"}
+{"text":"वर्ग की चारों भुजाएँ बराबर होती हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:square"}
+{"text":"वर्गस्य चतस्रः भुजाः समानाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:square"}
+{"text":"All four sides of a square have equal length.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:square"}
+{"text":"एक घंटे में साठ मिनट होते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:time"}
+{"text":"एकस्मिन् होराकाले षष्टिः निमेषिकाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:time"}
+{"text":"One hour contains sixty minutes.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:time"}
+{"text":"दिन के बाद रात आती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:day"}
+{"text":"दिनस्य अनन्तरं रात्रिः आगच्छति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:day"}
+{"text":"Night follows day.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:day"}
+{"text":"वर्षा होने पर खेतों को पानी मिलता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:rain"}
+{"text":"वृष्ट्या क्षेत्राणि जलं प्राप्नुवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:rain"}
+{"text":"Rain supplies water to fields.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:rain"}
+{"text":"नदी का जल नीचे की ओर प्रवाहित होता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:river"}
+{"text":"नद्याः जलम् अधः प्रवहति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:river"}
+{"text":"River water flows downhill.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:river"}
+{"text":"पर्वत की चोटी ऊँचाई पर होती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:mountain"}
+{"text":"पर्वतस्य शिखरम् उच्चे स्थाने भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:mountain"}
+{"text":"A mountain summit is at a high elevation.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:mountain"}
+{"text":"उचित जल और परिस्थितियाँ मिलने पर बीज अंकुरित होता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:seed"}
+{"text":"उचितं जलम् अनुकूलां स्थितिं च प्राप्य बीजम् अङ्कुरयति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:seed"}
+{"text":"A seed germinates under suitable conditions with water.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:seed"}
+{"text":"संतुलित भोजन स्वास्थ्य के लिए महत्वपूर्ण है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:food"}
+{"text":"सम्यगाहारः स्वास्थ्याय महत्त्वपूर्णः अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:food"}
+{"text":"A balanced diet is important for health.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:food"}
+{"text":"मनुष्य फेफड़ों से साँस लेता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:lungs"}
+{"text":"मनुष्यः फुफ्फुसाभ्यां श्वसिति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:lungs"}
+{"text":"A human breathes using the lungs.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:lungs"}
+{"text":"चुम्बक लोहे को आकर्षित कर सकता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:magnet"}
+{"text":"अयस्कान्तः लोहं आकर्षितुं शक्नोति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:magnet"}
+{"text":"A magnet can attract iron.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:magnet"}
+{"text":"ध्वनि कंपन से उत्पन्न होती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:sound"}
+{"text":"ध्वनिः कम्पनात् उत्पद्यते।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:sound"}
+{"text":"Sound arises from vibration.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:sound"}
+{"text":"सफेद प्रकाश में अनेक रंग होते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:color"}
+{"text":"श्वेतप्रकाशे अनेके वर्णाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:color"}
+{"text":"White light contains many colors.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:color"}
+{"text":"पुस्तकालय में अनेक प्रकार की पुस्तकें होती हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:library"}
+{"text":"ग्रन्थालये अनेकविधानि पुस्तकानि सन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:library"}
+{"text":"A library contains many kinds of books.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:library"}
+{"text":"अच्छे मित्र एक दूसरे की सहायता करते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:friendship"}
+{"text":"सुहृदः परस्परं साहाय्यं कुर्वन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:friendship"}
+{"text":"Good friends help one another.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:friendship"}
+{"text":"गलती हो तो उसे स्वीकार करना उचित है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:truth"}
+{"text":"दोषः अस्ति चेत् तस्य स्वीकारः उचितः अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:truth"}
+{"text":"When we make a mistake, it is appropriate to acknowledge it.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:truth"}
+{"text":"संदेह होने पर प्रश्न पूछना उपयोगी है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:question"}
+{"text":"संशये सति प्रश्नं पृच्छनम् उपयोगि भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:question"}
+{"text":"When in doubt, asking a question can help.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:question"}
+{"text":"लम्बाई मापने के लिए मापनी का उपयोग किया जाता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:measurement"}
+{"text":"दैर्घ्यस्य मापनाय मापनदण्डस्य उपयोगः क्रियते।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:measurement"}
+{"text":"A ruler can be used to measure length.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:measurement"}
+{"text":"भाषा विचार व्यक्त करने का माध्यम है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:language"}
+{"text":"भाषा विचाराणाम् अभिव्यक्तेः साधनम् अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:language"}
+{"text":"Language is a means of expressing ideas.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:language"}
+{"text":"संज्ञा किसी व्यक्ति, स्थान या वस्तु का नाम होती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:noun"}
+{"text":"संज्ञा व्यक्तेः स्थानस्य वस्तुनः वा नाम भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:noun"}
+{"text":"A noun can name a person, place, or thing.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:noun"}
+{"text":"क्रिया कार्य या अवस्था को व्यक्त कर सकती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:verb"}
+{"text":"क्रिया कार्यम् अवस्थां वा बोधयितुं शक्नोति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:verb"}
+{"text":"A verb may express an action or state.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:verb"}
+{"text":"व्याकरण भाषा की रचना समझने में सहायता करता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:grammar"}
+{"text":"व्याकरणं भाषायाः रचनां ज्ञातुं साहाय्यं करोति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:grammar"}
+{"text":"Grammar helps us understand language structure.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:grammar"}
+{"text":"पहले समस्या समझें, फिर समाधान लिखें।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:order"}
+{"text":"प्रथमं समस्याम् अवगच्छेत्, ततः समाधानं लिखेत्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:order"}
+{"text":"Understand the problem first, then write a solution.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:order"}
+{"text":"गणना का परिणाम फिर से जाँचना उपयोगी है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:test"}
+{"text":"गणनायाः परिणामस्य पुनः परीक्षणम् उपयोगि भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:test"}
+{"text":"Checking a calculation again is useful.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:test"}
+{"text":"हर काम के लिए उचित साधन चुनना चाहिए।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:tools"}
+{"text":"प्रत्येककार्याय उचितं साधनं चिनुयात्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:tools"}
+{"text":"Choose a suitable tool for each task.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:tools"}
+{"text":"दूसरों की निजी जानकारी बिना अनुमति साझा नहीं करनी चाहिए।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:privacy"}
+{"text":"अनुज्ञां विना अन्येषां निजीं सूचनां न प्रकाशयेत्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:privacy"}
+{"text":"Do not share other people's private information without permission.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:privacy"}
+{"text":"प्रमाण न मिले तो अनिश्चितता स्पष्ट करनी चाहिए।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:evidence"}
+{"text":"प्रमाणस्य अभावे अनिश्चयः स्पष्टं वक्तव्यः।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:evidence"}
+{"text":"When evidence is missing, state the uncertainty.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:evidence"}
+{"text":"नियमित अभ्यास से कौशल में सुधार हो सकता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:learning"}
+{"text":"नियमितेन अभ्यासेन कौशलस्य वृद्धिः सम्भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:learning"}
+{"text":"Regular practice can improve a skill.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:learning"}
