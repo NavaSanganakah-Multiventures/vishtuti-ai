@@ -114,9 +114,8 @@ def monitor(part, registry, owner, store, fetch=download):
         else:
             archive.require(marker.read_bytes()==archive.canonical(inspected),
                             "existing archive index differs from verified Kaggle output")
-            receipt=dict(inspected["summary"],archive_index_sha256=archive.file_digest(marker),
-                         archive_prefix=archive.prefix(digest),
-                         archive_status="verified_private_r2",production_approved=False)
+            receipt=archive.restore(store,Path(tmp)/"verified-existing",owner,ref,digest,
+                                    archive.file_digest(marker))
         proposal=archive.register(registry,receipt)
         return {"kernel_ref":ref,"status":"verified_private_r2","resume_manifest_sha256":digest},receipt,proposal
 
