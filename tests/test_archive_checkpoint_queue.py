@@ -50,6 +50,17 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(proposal["checkpoints"],[receipt])
         self.assertIsNone(queue.pending(self.queue(self.part),proposal,OWNER))
 
+    def test_repeated_poll_checks_existing_archive_without_upload(self):
+        _,receipt,_=queue.monitor(self.part,self.registry,OWNER,self.store,self.fetch)
+        self.store.put_once=Mock(side_effect=AssertionError("no repeated upload"))
+        _,second,_=queue.monitor(self.part,self.registry,OWNER,self.store,self.fetch)
+        self.assertEqual(receipt,second)
+        self.store.put_once.assert_not_called()
+        self.store.objects[archive.prefix(self.digest)+"model.safetensors"]=b"corrupt"
+        with self.assertRaises(ValueError):
+            queue.monitor(self.part,self.registry,OWNER,self.store,self.fetch)
+        self.store.put_once.assert_not_called()
+
     def test_waiting_output_does_not_touch_r2(self):
         report,receipt,proposal=queue.monitor(self.part,self.registry,OWNER,self.store,
                                               lambda *args:False)
