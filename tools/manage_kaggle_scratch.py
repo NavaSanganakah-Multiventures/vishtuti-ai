@@ -522,7 +522,7 @@ def workflow():
     preflight_and_package(repo,request)
 
 
-def preflight_and_package(repo: Path, request: dict):
+def preflight_and_package(repo: Path, request: dict, before_submit=None):
     mode=request["mode"]
     # Run the reviewed model/resource preflight before packaging or any remote submission.
     estimate = subprocess.run([sys.executable, str(repo / "tools/train_scratch.py"),
@@ -540,6 +540,10 @@ def preflight_and_package(repo: Path, request: dict):
     print(json.dumps({"kernel_ref": generated["kernel_ref"], "mode": mode,
                       "source_commit": generated["source_commit"], "training_requested": generated["training_requested"]}))
     if mode != "plan":
+        if before_submit is not None:
+            if mode != "submit":
+                raise ValueError("submit guard requires a GPU submit")
+            before_submit()
         execute(push_command(bundle, request))
 
 
