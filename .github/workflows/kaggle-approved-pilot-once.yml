@@ -1,9 +1,9 @@
-name: Vishtuti owner-approved initial GPU pilot
+name: Vishtuti owner-approved five-step GPU retry
 on:
   workflow_dispatch:
     inputs:
       confirm_pilot:
-        description: 'Confirm the already approved one-time five-step GPU pilot'
+        description: 'Confirm the separately approved five-step GPU retry after verification'
         type: boolean
         default: false
         required: true

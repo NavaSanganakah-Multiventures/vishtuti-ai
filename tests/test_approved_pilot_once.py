@@ -100,6 +100,40 @@ class ApprovedPilotOnce(unittest.TestCase):
                 p.control.workflow()
             package.assert_not_called()
 
+    def test_retry_requires_exact_old_claim_failure_and_quota(self):
+        store=Mock()
+        old={"purpose":"owner-approved five-step starter pilot","github_run_id":p.PREVIOUS_RUN,"kernel_ref":p.PREVIOUS_KERNEL,
+             "source_commit":p.PREVIOUS_COMMIT,"manifest_bundle_sha256":p.MANIFEST}
+        import json
+        store.get.side_effect=lambda key,path,cap:path.write_text(json.dumps(old))
+        api=Mock()
+        api.kernels_status.return_value=SimpleNamespace(status=SimpleNamespace(name="ERROR"))
+        api.kernels_logs.return_value="Scratch run refused or incomplete: CUDA explicitly requested but unavailable"
+        api.quota_view.return_value=SimpleNamespace(gpu_quota=SimpleNamespace(
+            total_time_allowed=timedelta(hours=30),time_used=timedelta(hours=1)))
+        p.verify_previous_failure_and_quota(store,api)
+        self.assertNotEqual(p.CLAIM,p.PREVIOUS_CLAIM)
+        self.assertEqual(store.get.call_args.args[0],p.PREVIOUS_CLAIM)
+        api.kernels_status.return_value=SimpleNamespace(status=SimpleNamespace(name="COMPLETE"))
+        with self.assertRaises(ValueError):
+            p.verify_previous_failure_and_quota(store,api)
+        api.kernels_status.return_value=SimpleNamespace(status=SimpleNamespace(name="ERROR"))
+        api.quota_view.return_value.gpu_quota.time_used=timedelta(hours=30)
+        with self.assertRaises(ValueError):
+            p.verify_previous_failure_and_quota(store,api)
+        api.quota_view.return_value.gpu_quota.time_used=timedelta(hours=1)
+        old["github_run_id"]="wrong"
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
+            p.verify_previous_failure_and_quota(store,api)
+        old["github_run_id"]=p.PREVIOUS_RUN
+        old["purpose"]="wrong"
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
+            p.verify_previous_failure_and_quota(store,api)
+        old["purpose"]="owner-approved five-step starter pilot"
+        old["extra"]=True
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
+            p.verify_previous_failure_and_quota(store,api)
+
     def test_no_network_when_ineligible(self):
         with patch.object(p,"check_no_manual_run") as manual, patch.object(p,"checked_dataset") as dataset:
             p.run(ENV,p.END)
@@ -108,7 +142,7 @@ class ApprovedPilotOnce(unittest.TestCase):
 
     def test_failed_dataset_never_packages(self):
         env={**ENV,"KAGGLE_API_TOKEN":"fixture","GITHUB_RUN_ID":"123","GITHUB_SHA":"a"*40}
-        with patch.object(p,"check_no_manual_run"), patch.object(p,"checked_dataset",side_effect=ValueError("not ready")), patch.object(p.control,"preflight_and_package") as package:
+        with patch.object(p,"check_no_manual_run"), patch.object(p.archive,"R2"), patch.object(p,"verify_previous_failure_and_quota"), patch.object(p,"checked_dataset",side_effect=ValueError("not ready")), patch.object(p.control,"preflight_and_package") as package:
             with self.assertRaises(ValueError):
                 p.run(env,p.START)
             package.assert_not_called()
