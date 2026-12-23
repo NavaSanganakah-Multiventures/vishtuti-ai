@@ -13,7 +13,7 @@
 - [GitHub Actions से Kaggle training, status और continuation](kaggle/scratch/README.md)
 - [Private R2 corpus बनाने/जाँचने की विधि](kaggle/scratch/CORPUS-STAGING.md)
 
-यह setup candidate pretraining और reproducible CPU tests के लिए है, तैयार production chatbot नहीं। नए large model की वास्तविक GPU ट्रेनिंग, पर्याप्त corpus, independent evaluation और 200K प्रमाण अलग शेष हैं; पुराने मॉडल-विशिष्ट चैट प्रारूप को नए scratch base model पर न थोपें।
+यह setup candidate pretraining और reproducible CPU tests के लिए है, तैयार production chatbot नहीं। नए starter (~10 करोड़ parameters) model की वास्तविक GPU ट्रेनिंग, पर्याप्त corpus, independent evaluation और 200K प्रमाण अलग शेष हैं; पुराने मॉडल-विशिष्ट चैट प्रारूप को नए scratch base model पर न थोपें।
 
 ## ऐतिहासिक v6.0/v6.1 में बातचीत का प्रारूप
 
