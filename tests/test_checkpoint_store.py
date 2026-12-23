@@ -223,6 +223,14 @@ class CheckpointTests(unittest.TestCase):
             k.make_resume_request(**params,parent_restore_dataset_ref="another/"+slug,
                                   parent_archive_index_sha256=receipt["archive_index_sha256"])
 
+    def test_bucket_configuration_errors_do_not_echo_value(self):
+        with patch.dict(os.environ,{"AWS_ACCESS_KEY_ID":"fixture","AWS_SECRET_ACCESS_KEY":"fixture"}):
+            with self.assertRaisesRegex(ValueError,"R2_BUCKET is missing"):
+                c.R2("a"*32,"")
+            with self.assertRaisesRegex(ValueError,"exact lowercase bucket name"):
+                c.R2("a"*32,"https://private-endpoint.example")
+            self.assertEqual(c.R2("a"*32," sample-bucket ").bucket,"sample-bucket")
+
     def test_r2_write_is_conditional_and_readback_required(self):
         local=self.candidate/"model.safetensors"
         store=object.__new__(c.R2)
