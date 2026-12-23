@@ -28,9 +28,9 @@
 {"text":"वर्ग की चारों भुजाएँ बराबर होती हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:square"}
 {"text":"वर्गस्य चतस्रः भुजाः समानाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:square"}
 {"text":"All four sides of a square have equal length.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:square"}
-{"text":"एक घंटे में साठ मिनट होते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:time"}
-{"text":"एकस्मिन् होराकाले षष्टिः निमेषिकाः भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:time"}
-{"text":"One hour contains sixty minutes.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:time"}
+{"text":"एक सप्ताह में सात दिन होते हैं।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:time"}
+{"text":"एकस्मिन् सप्ताहे सप्त दिनानि भवन्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:time"}
+{"text":"One week contains seven days.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:time"}
 {"text":"दिन के बाद रात आती है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:day"}
 {"text":"दिनस्य अनन्तरं रात्रिः आगच्छति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:day"}
 {"text":"Night follows day.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:day"}
@@ -44,7 +44,7 @@
 {"text":"पर्वतस्य शिखरम् उच्चे स्थाने भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:mountain"}
 {"text":"A mountain summit is at a high elevation.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:mountain"}
 {"text":"उचित जल और परिस्थितियाँ मिलने पर बीज अंकुरित होता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:seed"}
-{"text":"उचितं जलम् अनुकूलां स्थितिं च प्राप्य बीजम् अङ्कुरयति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:seed"}
+{"text":"उचितं जलम् अनुकूलां स्थितिं च प्राप्य बीजम् अङ्कुरं जनयति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:seed"}
 {"text":"A seed germinates under suitable conditions with water.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:seed"}
 {"text":"संतुलित भोजन स्वास्थ्य के लिए महत्वपूर्ण है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:food"}
 {"text":"सम्यगाहारः स्वास्थ्याय महत्त्वपूर्णः अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:food"}
@@ -71,7 +71,7 @@
 {"text":"दोषः अस्ति चेत् तस्य स्वीकारः उचितः अस्ति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:truth"}
 {"text":"When we make a mistake, it is appropriate to acknowledge it.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:truth"}
 {"text":"संदेह होने पर प्रश्न पूछना उपयोगी है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:question"}
-{"text":"संशये सति प्रश्नं पृच्छनम् उपयोगि भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:question"}
+{"text":"संशये सति प्रश्नः उपयोगी भवति।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:question"}
 {"text":"When in doubt, asking a question can help.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:question"}
 {"text":"लम्बाई मापने के लिए मापनी का उपयोग किया जाता है।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:measurement"}
 {"text":"दैर्घ्यस्य मापनाय मापनदण्डस्य उपयोगः क्रियते।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:measurement"}
@@ -98,7 +98,7 @@
 {"text":"प्रत्येककार्याय उचितं साधनं चिनुयात्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:tools"}
 {"text":"Choose a suitable tool for each task.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:tools"}
 {"text":"दूसरों की निजी जानकारी बिना अनुमति साझा नहीं करनी चाहिए।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:privacy"}
-{"text":"अनुज्ञां विना अन्येषां निजीं सूचनां न प्रकाशयेत्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:privacy"}
+{"text":"अनुज्ञां विना अन्येषां निजां सूचनां न प्रकाशयेत्।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:privacy"}
 {"text":"Do not share other people's private information without permission.","source_ref":"original-trilingual-pilot-v1:en","group_id":"pilot-v1:privacy"}
 {"text":"प्रमाण न मिले तो अनिश्चितता स्पष्ट करनी चाहिए।","source_ref":"original-trilingual-pilot-v1:hi","group_id":"pilot-v1:evidence"}
 {"text":"प्रमाणस्य अभावे अनिश्चयः स्पष्टं वक्तव्यः।","source_ref":"original-trilingual-pilot-v1:sa","group_id":"pilot-v1:evidence"}
