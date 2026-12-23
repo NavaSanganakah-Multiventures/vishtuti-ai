@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 
@@ -203,6 +202,13 @@ class R2:
         self.endpoint = "https://" + account + ".r2.cloudflarestorage.com"
         self.bucket = bucket
 
+    def probe(self):
+        env = dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_PAGER="", AWS_DEFAULT_REGION="auto")
+        result = subprocess.run(["aws", "s3api", "head-bucket", "--endpoint-url", self.endpoint,
+                                 "--bucket", self.bucket, "--no-cli-pager"],
+                                env=env, capture_output=True, check=False)
+        require(result.returncode == 0, "R2 bucket access check failed")
+
     def call(self, operation, key, *args):
         env = dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_PAGER="", AWS_DEFAULT_REGION="auto")
         cmd = ["aws", "s3api", operation, "--endpoint-url", self.endpoint, "--bucket",
@@ -351,13 +357,23 @@ def write_new(path, data):
 
 def workflow():
     env = os.environ
+    require(env.get("GITHUB_REF") == "refs/heads/main", "checkpoint operations require reviewed main")
+    mode = env["OPERATION"]
+    if mode == "check":
+        store = R2(env["R2_ACCOUNT_ID"], env["R2_MODEL_BUCKET"])
+        store.probe()
+        require(bool(env.get("KAGGLE_API_TOKEN")), "Kaggle token missing")
+        result = subprocess.run(["kaggle", "kernels", "list", "--mine"], capture_output=True, check=False)
+        require(result.returncode == 0, "Kaggle read-only API check failed")
+        write_new(Path("connection-report.json"), {"r2_bucket_reachable":True, "kaggle_api_reachable":True,
+                                                     "gpu_tested":False, "r2_write_tested":False})
+        return
     require(env.get("CONFIRM_TRANSFER") == "true" and env.get("GITHUB_RUN_ATTEMPT") == "1",
             "fresh explicitly confirmed transfer required")
     owner, ref = env["KAGGLE_OWNER"], env["KERNEL_REF"]
     kaggle.validate_kernel_ref(owner, ref)
     manifest_sha = hash_label(env["RESUME_MANIFEST_SHA256"])
     store = R2(env["R2_ACCOUNT_ID"], env["R2_MODEL_BUCKET"])
-    mode = env["OPERATION"]
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         if mode == "archive":
