@@ -15,3 +15,7 @@ jobs:
           python-version: "3.11"
       - run: python -m unittest discover -s tests -v
       - run: python tools/checkpoint_store.py audit-registry --registry registry/scratch-checkpoints.json
+      - name: Validate approved checkpoint queue
+        env:
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+        run: python tools/archive_checkpoint_queue.py audit --owner "$KAGGLE_OWNER"
