@@ -12,7 +12,7 @@ on:
         description: "Scratch model profile"
         type: choice
         options: [smoke, starter, medium, large]
-        default: large
+        default: starter
         required: true
       max_length:
         description: "Actual training length, not claimed context quality"
