@@ -1,0 +1,67 @@
+name: Vishtuti original trilingual pilot corpus
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Validate fixture offline or create private Kaggle pilot Dataset"
+        type: choice
+        options: [validate, create-private]
+        default: validate
+        required: true
+      confirm_create:
+        description: "Confirm one private pilot Dataset creation"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'validate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate fixture only
+        env:
+          OPERATION: validate
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+        run: python tools/prepare_trilingual_pilot.py workflow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-pilot-validation-${{ github.run_id }}
+          path: pilot-report.json
+          retention-days: 30
+  create:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'create-private' && inputs.confirm_create
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Create owner-confirmed private pilot Dataset
+        env:
+          OPERATION: create-private
+          CONFIRM_CREATE: ${{ inputs.confirm_create }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: python tools/prepare_trilingual_pilot.py workflow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-pilot-report-${{ github.run_id }}
+          path: pilot-report.json
+          if-no-files-found: error
+          retention-days: 30
