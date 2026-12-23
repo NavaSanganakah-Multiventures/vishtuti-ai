@@ -368,13 +368,30 @@ def workflow():
     require(env.get("GITHUB_REF") == "refs/heads/main", "checkpoint operations require reviewed main")
     mode = env["OPERATION"]
     if mode == "check":
-        store = R2(env["R2_ACCOUNT_ID"], env["R2_MODEL_BUCKET"])
-        store.probe()
-        require(bool(env.get("KAGGLE_API_TOKEN")), "Kaggle token missing")
-        result = subprocess.run(["kaggle", "kernels", "list", "--mine"], capture_output=True, check=False)
-        require(result.returncode == 0, "Kaggle read-only API check failed")
-        write_new(Path("connection-report.json"), {"r2_bucket_reachable":True, "kaggle_api_reachable":True,
-                                                     "gpu_tested":False, "r2_write_tested":False})
+        report = {"r2_bucket_reachable":False, "kaggle_api_reachable":False,
+                  "gpu_tested":False, "r2_write_tested":False}
+        try:
+            store = R2(env.get("R2_ACCOUNT_ID",""), env.get("R2_MODEL_BUCKET",""))
+            store.probe()
+            report["r2_bucket_reachable"] = True
+        except (ValueError, RuntimeError, OSError) as error:
+            # Only our fixed diagnostic messages are safe to report; do not include CLI stderr.
+            allowed = {"invalid R2 account id",
+                       "R2_BUCKET is missing; configure it as a repository variable or protected environment secret",
+                       "R2_BUCKET must be the exact lowercase bucket name, not an endpoint URL",
+                       "R2 credentials must be supplied through scoped environment secrets",
+                       "R2 bucket access check failed"}
+            report["r2_error"] = str(error) if str(error) in allowed else "R2 check failed"
+        try:
+            require(bool(env.get("KAGGLE_API_TOKEN")), "Kaggle token missing")
+            result = subprocess.run(["kaggle", "kernels", "list", "--mine"], capture_output=True, check=False)
+            require(result.returncode == 0, "Kaggle read-only API check failed")
+            report["kaggle_api_reachable"] = True
+        except (ValueError, OSError) as error:
+            report["kaggle_error"] = "Kaggle token missing" if str(error)=="Kaggle token missing" else "Kaggle read-only API check failed"
+        write_new(Path("connection-report.json"), report)
+        require(report["r2_bucket_reachable"] and report["kaggle_api_reachable"],
+                "One or more read-only checks failed; see sanitized connection-report.json")
         return
     require(env.get("CONFIRM_TRANSFER") == "true" and env.get("GITHUB_RUN_ATTEMPT") == "1",
             "fresh explicitly confirmed transfer required")
