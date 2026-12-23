@@ -39,6 +39,17 @@ concurrency:
   group: vishtuti-kaggle-control
   cancel-in-progress: false
 jobs:
+  reject-request:
+    if: >-
+      github.ref != 'refs/heads/main' ||
+      (inputs.operation == 'submit' && !inputs.confirm_submit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Refuse invalid or unconfirmed continuation
+        run: |
+          echo 'Continuation must run on reviewed main; submit requires explicit confirmation.' >&2
+          exit 1
   plan:
     if: github.ref == 'refs/heads/main' && inputs.operation == 'plan'
     runs-on: ubuntu-latest

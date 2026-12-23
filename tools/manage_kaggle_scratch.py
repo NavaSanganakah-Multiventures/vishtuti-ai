@@ -266,7 +266,7 @@ def verified_parent(input_root, source):
         raise ValueError("prior candidate path escaped mounted kernel")
     digest=manifest_digest(candidate)
     if (digest!=resume["parent_manifest_sha256"]
-            or status.get("resume_checkpoint_manifest_sha256",digest)!=digest):
+            or status.get("resume_checkpoint_manifest_sha256")!=digest):
         raise ValueError("prior mounted resume manifest differs from approved digest")
     return candidate
 

@@ -113,6 +113,14 @@ class ResumeControlTests(unittest.TestCase):
         self.assertIn("differs from approved digest",r.stderr)
         self.assertFalse((self.work/"candidate-vishtuti-scratch-123").exists())
 
+    def test_reject_parent_status_without_manifest_digest(self):
+        del self.parent_status["resume_checkpoint_manifest_sha256"]
+        self.write_meta()
+        r=self.bootstrap(self.request())
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn("differs from approved digest",r.stderr)
+        self.assertFalse((self.work/"candidate-vishtuti-scratch-123").exists())
+
     def test_reject_incomplete_parent(self):
         self.parent_status["state"]="failed";self.write_meta()
         r=self.bootstrap(self.request())

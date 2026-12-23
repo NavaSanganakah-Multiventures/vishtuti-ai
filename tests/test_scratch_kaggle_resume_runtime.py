@@ -40,6 +40,12 @@ class PackagedContinuationRuntimeTests(unittest.TestCase):
                 (corpus/control.FLAT_DATA_FILES[split+"_manifest"]).write_text(json.dumps(manifest),encoding="utf-8")
                 if split=="test":
                     raw.unlink()
+            # The final evaluation text is deliberately unavailable during both
+            # real runs; only the audit-only manifest is mounted.
+            self.assertEqual({p.name for p in corpus.iterdir()},set(control.FLAT_DATA_FILES.values()))
+            self.assertFalse((root/"test.jsonl").exists())
+            train_ids={r["record_id"] for r in ledger.load_json(corpus/"train-manifest.json")["records"]}
+            test_ids={r["record_id"] for r in ledger.load_json(corpus/"test-manifest.json")["records"]}
             digest=control.bundle_hash(corpus)
             parent=root/"parent-working";parent.mkdir()
             child=root/"child-working";child.mkdir()
@@ -75,7 +81,13 @@ class PackagedContinuationRuntimeTests(unittest.TestCase):
             self.assertEqual(run["actual_training_metrics"]["optimizer_steps_total"],2)
             self.assertEqual(child_status["resume_checkpoint_manifest_sha256"],ledger.sha_file(output/"RESUME_CHECKPOINT.json"))
             self.assertEqual(ledger.sha_file(candidate/"RESUME_CHECKPOINT.json"),parent_hash)
-            self.assertFalse((corpus/"test.jsonl").exists())
+            for session in (candidate,output):
+                events=[json.loads(line) for line in (session/"consumption.jsonl").read_text().splitlines()]
+                presented={e["record_id"] for e in events}
+                self.assertTrue(presented)
+                self.assertTrue(presented<=train_ids)
+                self.assertTrue(presented.isdisjoint(test_ids))
+                self.assertIs(ledger.load_json(session/"validation.json")["test_data_read"],False)
             self.assertFalse(child_status["production_approved"])
 
 if __name__=="__main__":
