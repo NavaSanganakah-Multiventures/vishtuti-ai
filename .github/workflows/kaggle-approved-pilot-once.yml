@@ -1,5 +1,12 @@
 name: Vishtuti owner-approved initial GPU pilot
 on:
+  workflow_dispatch:
+    inputs:
+      confirm_pilot:
+        description: 'Confirm the already approved one-time five-step GPU pilot'
+        type: boolean
+        default: false
+        required: true
   schedule:
     - cron: '11,41 4-9 23 12 *'
 permissions:
@@ -10,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   pilot:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.run_attempt == 1
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.confirm_pilot)) && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: kaggle-control
@@ -24,6 +31,7 @@ jobs:
       - run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
       - name: Run only approved one-time five-step pilot
         env:
+          CONFIRM_PILOT: ${{ inputs.confirm_pilot }}
           GH_TOKEN: ${{ github.token }}
           KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}

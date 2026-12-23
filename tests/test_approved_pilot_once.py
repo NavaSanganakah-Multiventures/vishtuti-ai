@@ -24,6 +24,14 @@ class ApprovedPilotOnce(unittest.TestCase):
                           ("KAGGLE_OWNER","another")):
             self.assertFalse(p.eligible(p.START,{**ENV,key:value}))
 
+    def test_same_queue_manual_trigger_requires_confirmation(self):
+        manual = {**ENV, "GITHUB_EVENT_NAME":"workflow_dispatch"}
+        self.assertFalse(p.eligible(p.START,manual))
+        self.assertFalse(p.eligible(p.START,{**manual,"CONFIRM_PILOT":"false"}))
+        self.assertTrue(p.eligible(p.START,{**manual,"CONFIRM_PILOT":"true"}))
+        self.assertFalse(p.eligible(p.END,{**manual,"CONFIRM_PILOT":"true"}))
+        self.assertFalse(p.eligible(p.START,{**manual,"CONFIRM_PILOT":"true","GITHUB_RUN_ATTEMPT":"2"}))
+
     def test_manual_dispatch_or_unknown_result_refuses(self):
         for result in [SimpleNamespace(returncode=1,stdout=""),
                        SimpleNamespace(returncode=0,stdout='{"total_count":1}'),
