@@ -34,6 +34,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python tools/checkpoint_store.py workflow
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: connection-check-${{ github.run_id }}
           path: connection-report.json
