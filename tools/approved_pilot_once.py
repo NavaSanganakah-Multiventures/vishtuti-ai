@@ -83,9 +83,9 @@ def verify_previous_failure_and_quota(store, api=None):
         receipt=Path(temp)/"previous-claim.json"
         store.get(PREVIOUS_CLAIM,receipt,8192)
         old=json.loads(receipt.read_text(encoding="utf-8"))
-    if any(old.get(key)!=value for key,value in {
+    if old != {"purpose":"owner-approved five-step starter pilot",
         "github_run_id":PREVIOUS_RUN,"kernel_ref":PREVIOUS_KERNEL,
-        "source_commit":PREVIOUS_COMMIT,"manifest_bundle_sha256":MANIFEST}.items()):
+        "source_commit":PREVIOUS_COMMIT,"manifest_bundle_sha256":MANIFEST}:
         raise ValueError("previous pilot claim mismatch")
     if api is None:
         from kaggle import api
