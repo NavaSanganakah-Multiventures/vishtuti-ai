@@ -200,8 +200,11 @@ class R2:
     def __init__(self, account, bucket):
         require(isinstance(account, str) and re.fullmatch(r"[a-f0-9]{32}", account),
                 "invalid R2 account id")
-        require(isinstance(bucket, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket),
-                "invalid R2 model bucket")
+        require(isinstance(bucket,str) and bool(bucket.strip()),
+                "R2_BUCKET is missing; configure it as a repository variable or protected environment secret")
+        bucket=bucket.strip()
+        require(re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket),
+                "R2_BUCKET must be the exact lowercase bucket name, not an endpoint URL")
         require(os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY"),
                 "R2 credentials must be supplied through scoped environment secrets")
         self.endpoint = "https://" + account + ".r2.cloudflarestorage.com"
