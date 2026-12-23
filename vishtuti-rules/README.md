@@ -3,6 +3,8 @@
 यह फोल्डर आपके अपने Sovereign AI मॉडल "विष्टुति-प्रज्ञा (Vishtuti-Pragya)" के सभी महत्वपूर्ण नियम, निर्णय और सीखों को संग्रहित करता है।  
 **इन्हें कभी अनदेखा न करें।** हर नए प्रयोग से पहले इन नियमों को पढ़ें।
 
+**नई स्वतंत्र scratch lineage के लिए पहले [SCRATCH-200K-RULES](SCRATCH-200K-RULES.md) और [SCRATCH-DATA-SOURCES](SCRATCH-DATA-SOURCES.md) अपनाएँ।** नीचे के पुराने checkpoints और उनसे संबंधित निषेध/निर्णय ऐतिहासिक हैं; नई lineage में स्वीकृत स्रोत-अधिकार, शुद्धता, ByteLevel lossless tokenization तथा स्पष्ट staged context policy अनिवार्य है। कोई बाहरी स्रोत स्वतः अनुमोदित नहीं है।
+
 ---
 
 ## 🏢 कंपनी की पहचान (सत्य)
@@ -24,6 +26,8 @@
 
 | फाइल | क्या है इसमें? |
 |-------|--------------|
+| [SCRATCH-200K-RULES.md](SCRATCH-200K-RULES.md) | नई स्वतंत्र 1.16B / 200,000-token लक्ष्य और Kaggle नियम |
+| [SCRATCH-DATA-SOURCES.md](SCRATCH-DATA-SOURCES.md) | स्रोत अधिकार, corpus गुणवत्ता और स्वतंत्र परीक्षण |
 | [ARTIFACT-AUDIT-2026-12-22.md](ARTIFACT-AUDIT-2026-12-22.md) | पाँच वास्तविक checkpoints की config/weight/tokenizer जाँच |
 | `MODEL-LINEAGE.md` | कौन सा मॉडल रखें, कौन सा डिलीट करें |
 | `TRAINING-RULES.md` | ट्रेनिंग के सुनहरे नियम (ज़रूरी पढ़ें) |

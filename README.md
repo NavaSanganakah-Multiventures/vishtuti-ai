@@ -2,6 +2,19 @@
 
 काम शुरू करने से पहले [मौजूदा नियम व जाँच सूची](vishtuti-rules/README.md) पढ़ें। [परियोजना संविधान](rules/CONSTITUTION.md) अभी समीक्षा हेतु प्रारूप है; स्वीकृति मिलने तक यह सलाह के रूप में है, अंतिम बाध्यकारी नियम नहीं।
 
+## वर्तमान परियोजना: नई scratch lineage
+
+पुराने 125M मॉडल ऐतिहासिक baseline हैं; नए मॉडल का आरम्भ किसी पुराने checkpoint से नहीं होगा। मुख्य लक्ष्य **लगभग 1.16 अरब parameters और ठीक 200,000 tokens की configured context सीमा** है। वास्तविक लम्बी-context गुणवत्ता तथा GPU क्षमता का प्रमाण अलग परीक्षण से ही मिलेगा।
+
+नए कार्य के लिए:
+- [Scratch 200K architecture और प्रशिक्षण नियम](vishtuti-rules/SCRATCH-200K-RULES.md)
+- [डेटा स्रोत, अधिकार, भाषा और गुणवत्ता नियम](vishtuti-rules/SCRATCH-DATA-SOURCES.md)
+- [डेटा एवं run ledger](registry/README.md) • [model profiles](configs/scratch_profiles.json)
+- [GitHub Actions से Kaggle training, status और continuation](kaggle/scratch/README.md)
+- [Private R2 corpus बनाने/जाँचने की विधि](kaggle/scratch/CORPUS-STAGING.md)
+
+यह setup candidate pretraining और reproducible CPU tests के लिए है, तैयार production chatbot नहीं। नए large model की वास्तविक GPU ट्रेनिंग, पर्याप्त corpus, independent evaluation और 200K प्रमाण अलग शेष हैं; पुराने मॉडल-विशिष्ट चैट प्रारूप को नए scratch base model पर न थोपें।
+
 ## ऐतिहासिक v6.0/v6.1 में बातचीत का प्रारूप
 
 [ऐतिहासिक प्रशिक्षण स्क्रिप्ट (स्थिर commit)](https://github.com/NavaSanganakah-Multiventures/vishtuti-ai/blob/62475fc1bc0cffd3e254ed6f014c91d1288dddb8/vishtuti-v6.0-training.py) में विद्यार्थी मॉडल के लिए इनपुट इस क्रम में बनता है।

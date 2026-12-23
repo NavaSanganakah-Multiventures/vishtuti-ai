@@ -5,6 +5,8 @@ on:
       - 'tools/scratch_model.py'
       - 'tools/train_scratch.py'
       - 'tools/scratch_resume.py'
+      - 'tools/manage_kaggle_scratch.py'
+      - 'tests/test_manage_kaggle*.py'
       - 'tools/data_ledger.py'
       - 'configs/scratch_profiles.json'
       - 'tests/test_scratch*.py'
@@ -16,6 +18,8 @@ on:
       - 'tools/scratch_model.py'
       - 'tools/train_scratch.py'
       - 'tools/scratch_resume.py'
+      - 'tools/manage_kaggle_scratch.py'
+      - 'tests/test_manage_kaggle*.py'
       - 'tools/data_ledger.py'
       - 'configs/scratch_profiles.json'
       - 'tests/test_scratch*.py'
@@ -50,3 +54,4 @@ jobs:
         run: |
           python -c 'import torch, tokenizers, safetensors, numpy; assert not torch.cuda.is_available()'
           python -m unittest discover -s tests -p 'test_scratch*.py' -v
+          python -m unittest discover -s tests -p 'test_manage_kaggle*.py' -v

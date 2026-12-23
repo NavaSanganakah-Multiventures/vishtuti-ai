@@ -1,0 +1,118 @@
+name: Vishtuti verified Kaggle continuation
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Plan offline, stage private no-run, or submit a confirmed continuation"
+        type: choice
+        options: [plan, stage, submit]
+        default: plan
+        required: true
+      parent_kernel_ref:
+        description: "Owned prior completed vishtuti-scratch-N kernel"
+        type: string
+        required: true
+      parent_manifest_sha256:
+        description: "Approved RESUME_CHECKPOINT.json SHA-256 from the completed candidate"
+        type: string
+        required: true
+      dataset_ref:
+        description: "Same approved owner/dataset as the parent"
+        type: string
+        required: true
+      manifests_sha256:
+        description: "Same approved three-manifest SHA-256 as the parent"
+        type: string
+        required: true
+      resume_settings:
+        description: "Strict JSON: profile, max_length, additional steps, optimizer, budgets, next stage flag"
+        type: string
+        default: '{"profile":"large","max_length":512,"max_steps":10,"memory_budget_gib":15,"timeout_seconds":3600,"optimizer":"adafactor","resume_next_stage":false}'
+        required: true
+      confirm_submit:
+        description: "Confirm this one GPU continuation and its quota use"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  reject-request:
+    if: >-
+      github.ref != 'refs/heads/main' ||
+      (inputs.operation == 'submit' && !inputs.confirm_submit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Refuse invalid or unconfirmed continuation
+        run: |
+          echo 'Continuation must run on reviewed main; submit requires explicit confirmation.' >&2
+          exit 1
+  plan:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'plan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline continuation preflight and package
+        env:
+          OPERATION: plan
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          PARENT_KERNEL_REF: ${{ inputs.parent_kernel_ref }}
+          PARENT_MANIFEST_SHA256: ${{ inputs.parent_manifest_sha256 }}
+          DATASET_REF: ${{ inputs.dataset_ref }}
+          MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
+          RESUME_SETTINGS: ${{ inputs.resume_settings }}
+        run: python tools/manage_kaggle_scratch.py resume-workflow
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resume-plan-${{ github.run_id }}
+          path: kaggle-scratch-package/
+          if-no-files-found: error
+          retention-days: 14
+  remote:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (inputs.operation == 'stage' || (inputs.operation == 'submit' && inputs.confirm_submit))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned Kaggle CLI
+        run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Package approved private continuation, optionally submit
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          OPERATION: ${{ inputs.operation }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          PARENT_KERNEL_REF: ${{ inputs.parent_kernel_ref }}
+          PARENT_MANIFEST_SHA256: ${{ inputs.parent_manifest_sha256 }}
+          DATASET_REF: ${{ inputs.dataset_ref }}
+          MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
+          RESUME_SETTINGS: ${{ inputs.resume_settings }}
+          CONFIRM_SUBMIT: ${{ inputs.confirm_submit }}
+        run: python tools/manage_kaggle_scratch.py resume-workflow
+      - name: Retain run metadata, not model weights
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resume-control-${{ github.run_id }}
+          path: |
+            kaggle-scratch-package/run-request.json
+            kaggle-scratch-package/kernel-metadata.json
+            kaggle-scratch-package/preflight-report.json
+          if-no-files-found: ignore
+          retention-days: 30
