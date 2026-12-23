@@ -45,6 +45,9 @@ class OriginalPilotTests(unittest.TestCase):
             path.write_text("\n".join(rows[:-1]+[rows[0]])+"\n")
             with self.assertRaises(ValueError):
                 pilot.coverage(path)
+            path.write_text("\n".join(rows[:-1])+"\n")
+            with self.assertRaises(ValueError):
+                pilot.coverage(path)
 
 
 if __name__=="__main__":
