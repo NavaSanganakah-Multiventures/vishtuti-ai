@@ -2,6 +2,23 @@
 
 No inherited weights, unlicensed/private conversations, or automatic corpus ingestion. A source being open to download does not by itself grant all training/redistribution rights. Review the precise dataset version and upstream source permissions, register attributable authors/source URL/edition/license, checksum and selected language. Store raw/processed corpus privately on approved storage, with GitHub ledger metadata only.
 
+## Three core languages (owner requirement)
+
+Hindi (hi), English (en), and Sanskrit (sa) are all first-class languages for the same scratch model, from tokenizer development and base pretraining through instruction tuning and release evaluation. Sanskrit is not a subset of Hindi simply because both use Devanagari. No language may be omitted or treated as a translation-only add-on.
+
+| Language | Corpus and held-out capabilities |
+|---|---|
+| Hindi | Native contemporary/formal prose, grammar, reasoning, mathematics and instruction/dialogue. |
+| English | Native general prose, technical/scientific material, reasoning, mathematics and instruction/dialogue. |
+| Sanskrit | Independently verified classical and modern Sanskrit prose/verse, व्याकरण (including संधि, समास, विभक्ति and धातु), correct edition/source references, comprehension and generation. Preserve meaningful vowel marks and Vedic accents where present; keep Vedic and classical source categories distinct. |
+
+- Assign reviewed language labels to source/document groups; use a separate mixed-language category when warranted. Script alone must not determine Hindi versus Sanskrit. Record native, translated and mixed text separately; translated or parallel variants of one source belong to the same leakage group.
+- Before accepting a production-scale corpus, report approved document counts, UTF-8 byte counts and actual tokenizer token counts separately by language and split. Require nonempty, meaningful train/validation/test coverage for each language; a few examples are not enough. Set and review language sampling targets based on available licensed data, tokenization quality and independent learning results. Do not assume equal record counts imply equal token exposure. Log any deliberate resampling.
+- One frozen lossless tokenizer must preserve all three languages. Test exact roundtrips, punctuation, combining marks, Sanskrit accents, whitespace, and mixed-script input. Report token efficiency per language (tokens per Unicode character and per word on a fixed independent sample) and investigate excessive fragmentation before freezing the vocabulary.
+- Maintain separate held-out language-specific evaluation suites with native questions, grammar, reasoning and response-language adherence, as well as Hindi↔English, Sanskrit↔Hindi and Sanskrit↔English translation/comprehension. Include code and mixed-language requests where appropriate. Use independently reviewed Sanskrit reference answers, not unverified generated text as ground truth.
+- Publish separate language scores, worst-language scores and multilingual/long-context regression results. A high aggregate score cannot compensate for a missing language or a failed per-language release gate. Decide and record quantitative thresholds before evaluating release candidates. Never label a checkpoint trilingual or 200K-capable without measured evidence.
+- These are corpus/release requirements; the existing tiny smoke fixtures and bounded pilot loader test infrastructure only. They do not establish multilingual data coverage, quality, or automated enforcement of these production gates. Implement and test the language manifest/reporting and evaluation gates before a production-scale run.
+
 ## Candidate public data sources to evaluate (not pre-approved or downloaded)
 
 | Candidate | Role | Documented license / caution |
