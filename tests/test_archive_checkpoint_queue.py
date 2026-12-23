@@ -2,7 +2,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from test_checkpoint_store import OWNER, REF, COMMIT, BUNDLE, fixture, FakeStore
 import archive_checkpoint_queue as queue
@@ -63,10 +63,21 @@ class MonitorTests(unittest.TestCase):
 
     def test_waiting_output_does_not_touch_r2(self):
         report,receipt,proposal=queue.monitor(self.part,self.registry,OWNER,self.store,
-                                              lambda *args:False)
+                                              lambda *args:True)
         self.assertEqual(report["status"],"awaiting_completed_kaggle_output")
         self.assertIsNone(receipt)
         self.assertIsNone(proposal)
+        self.assertEqual(self.store.objects,{})
+
+    def test_failed_metadata_query_is_not_pending(self):
+        with self.assertRaises(RuntimeError):
+            queue.monitor(self.part,self.registry,OWNER,self.store,lambda *args:False)
+        self.assertEqual(self.store.objects,{})
+
+    def test_registry_lineage_rejection_precedes_all_storage_writes(self):
+        with patch.object(archive,"register",side_effect=ValueError("invalid parent lineage")):
+            with self.assertRaises(ValueError):
+                queue.monitor(self.part,self.registry,OWNER,self.store,self.fetch)
         self.assertEqual(self.store.objects,{})
 
     def test_failed_part_not_archived(self):
