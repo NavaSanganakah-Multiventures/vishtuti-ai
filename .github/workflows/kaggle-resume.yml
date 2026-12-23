@@ -16,6 +16,14 @@ on:
         description: "Approved RESUME_CHECKPOINT.json SHA-256 from the completed candidate"
         type: string
         required: true
+      parent_restore_dataset_ref:
+        description: "Optional owned private Kaggle Dataset regenerated from R2 archive"
+        type: string
+        default: ""
+      parent_archive_index_sha256:
+        description: "Required independently pinned archive index SHA when using restored dataset"
+        type: string
+        default: ""
       dataset_ref:
         description: "Same approved owner/dataset as the parent"
         type: string
@@ -67,6 +75,8 @@ jobs:
           KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
           PARENT_KERNEL_REF: ${{ inputs.parent_kernel_ref }}
           PARENT_MANIFEST_SHA256: ${{ inputs.parent_manifest_sha256 }}
+          PARENT_RESTORE_DATASET_REF: ${{ inputs.parent_restore_dataset_ref }}
+          PARENT_ARCHIVE_INDEX_SHA256: ${{ inputs.parent_archive_index_sha256 }}
           DATASET_REF: ${{ inputs.dataset_ref }}
           MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
           RESUME_SETTINGS: ${{ inputs.resume_settings }}
@@ -100,6 +110,8 @@ jobs:
           KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
           PARENT_KERNEL_REF: ${{ inputs.parent_kernel_ref }}
           PARENT_MANIFEST_SHA256: ${{ inputs.parent_manifest_sha256 }}
+          PARENT_RESTORE_DATASET_REF: ${{ inputs.parent_restore_dataset_ref }}
+          PARENT_ARCHIVE_INDEX_SHA256: ${{ inputs.parent_archive_index_sha256 }}
           DATASET_REF: ${{ inputs.dataset_ref }}
           MANIFESTS_SHA256: ${{ inputs.manifests_sha256 }}
           RESUME_SETTINGS: ${{ inputs.resume_settings }}
