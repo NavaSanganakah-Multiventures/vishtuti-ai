@@ -102,7 +102,7 @@ class ApprovedPilotOnce(unittest.TestCase):
 
     def test_retry_requires_exact_old_claim_failure_and_quota(self):
         store=Mock()
-        old={"github_run_id":p.PREVIOUS_RUN,"kernel_ref":p.PREVIOUS_KERNEL,
+        old={"purpose":"owner-approved five-step starter pilot","github_run_id":p.PREVIOUS_RUN,"kernel_ref":p.PREVIOUS_KERNEL,
              "source_commit":p.PREVIOUS_COMMIT,"manifest_bundle_sha256":p.MANIFEST}
         import json
         store.get.side_effect=lambda key,path,cap:path.write_text(json.dumps(old))
@@ -121,8 +121,17 @@ class ApprovedPilotOnce(unittest.TestCase):
         api.quota_view.return_value.gpu_quota.time_used=timedelta(hours=30)
         with self.assertRaises(ValueError):
             p.verify_previous_failure_and_quota(store,api)
+        api.quota_view.return_value.gpu_quota.time_used=timedelta(hours=1)
         old["github_run_id"]="wrong"
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
+            p.verify_previous_failure_and_quota(store,api)
+        old["github_run_id"]=p.PREVIOUS_RUN
+        old["purpose"]="wrong"
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
+            p.verify_previous_failure_and_quota(store,api)
+        old["purpose"]="owner-approved five-step starter pilot"
+        old["extra"]=True
+        with self.assertRaisesRegex(ValueError,"previous pilot claim mismatch"):
             p.verify_previous_failure_and_quota(store,api)
 
     def test_no_network_when_ineligible(self):
