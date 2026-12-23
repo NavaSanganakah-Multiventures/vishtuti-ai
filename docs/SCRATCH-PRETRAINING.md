@@ -37,9 +37,7 @@ bound, not proof of global attention, recall or 200K context usability.
 Smoke is tiny for testing only and deliberately limited to 64 actual tokens.
 Actual fresh vocabulary can be smaller than its requested bound on small corpora.
 
-**Large (1.16B) is the primary starting target.** Starter/medium are explicit
-infrastructure or fallback experiments only; never silently substitute a smaller
-model for the requested large model.
+**Starter (~100M / 10 crore) is the owner-approved primary starting target.** Smoke is infrastructure-only. Medium and large profiles stay available for separately reviewed future experiments; their weights cannot be created by merely changing the starter config. The configured 200,000-position goal remains unchanged.
 
 ## Memory and progressive stages
 
@@ -107,15 +105,15 @@ not a claim that an entire source document was learned.
 Resource dry-run, no model allocation, no tokenizer training, no output:
 
 ```sh
-python tools/train_scratch.py --profile large --max-length 200000 --memory-budget-gib 16
-python tools/train_scratch.py --profile large --max-length 512 --optimizer adafactor --memory-budget-gib 16
+python tools/train_scratch.py --profile starter --max-length 200000 --memory-budget-gib 16
+python tools/train_scratch.py --profile starter --max-length 512 --optimizer adafactor --memory-budget-gib 16
 ```
 
-For a manually approved initial large experiment with local authorized inputs
+For a manually approved initial starter experiment with local authorized inputs
 (the runner refuses incompatible actual resources):
 
 ```sh
-python tools/train_scratch.py --profile large --max-length 512 --optimizer adafactor \
+python tools/train_scratch.py --profile starter --max-length 512 --optimizer adafactor \
   --train-data /local/data/train/train.jsonl --train-manifest /local/data/train/manifest.json \
   --validation-data /local/data/validation/validation.jsonl --validation-manifest /local/data/validation/manifest.json \
   --test-manifest /local/data/test/manifest.json --memory-budget-gib 16 \
