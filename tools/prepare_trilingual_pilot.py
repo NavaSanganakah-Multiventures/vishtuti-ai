@@ -14,7 +14,7 @@ import prepare_text_corpus as prep
 SOURCE = Path(__file__).resolve().parents[1] / "data/pilot/original-trilingual-v1.jsonl"
 LANGS = {"hi", "en", "sa"}
 SOURCE_REF = "original-trilingual-pilot-v1:"
-LICENSE = "Original project-authored fixture; owner-authorized internal experimental training use"
+LICENSE = "other"  # Original project-authored, owner-authorized internal pilot; see metadata description and README.
 MAX_STEPS = 5
 
 
@@ -46,7 +46,7 @@ def build(source, output, dataset_ref):
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "pilot.zip"
         prepared = prep.prepare(source, ledger.sha_file(source), archive, LICENSE)
-        report = pack.stage_zip(archive, prepared["corpus_zip_sha256"], output, dataset_ref, "other")
+        report = pack.stage_zip(archive, prepared["corpus_zip_sha256"], output, dataset_ref, LICENSE)
         report.update(pilot=True, production_approved=False, source_sha256=prepared["source_sha256"],
                       language_record_counts=counts, recommended_initial_max_steps=MAX_STEPS,
                       purpose="original trilingual infrastructure pilot only")
