@@ -1,0 +1,87 @@
+name: Vishtuti private checkpoint archive
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        description: "Check connection, archive completed checkpoint, verify restore, or restore to private Kaggle Dataset"
+        options: [check, archive, verify-restore, restore-private]
+        default: check
+        required: true
+      kernel_ref:
+        type: string
+        description: "Owned completed scratch kernel (not needed for check)"
+        default: ""
+      resume_manifest_sha256:
+        type: string
+        description: "Independently verified RESUME_CHECKPOINT.json SHA-256"
+        default: ""
+      archive_index_sha256:
+        type: string
+        description: "Pinned archive index SHA-256 for restore"
+        default: ""
+      confirm_transfer:
+        type: boolean
+        description: "Confirm one private transfer (not needed for read-only connection check)"
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  reject-request:
+    if: github.ref != 'refs/heads/main' || (inputs.operation != 'check' && !inputs.confirm_transfer)
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo 'Use reviewed main and confirm one private transfer.' >&2
+          exit 1
+  transfer:
+    if: github.ref == 'refs/heads/main' && (inputs.operation == 'check' || inputs.confirm_transfer)
+    environment: kaggle-control
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned Kaggle CLI
+        if: inputs.operation != 'verify-restore'
+        run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Verify AWS CLI
+        run: aws --version
+      - name: Check or transfer private checkpoint
+        env:
+          OPERATION: ${{ inputs.operation }}
+          KERNEL_REF: ${{ inputs.kernel_ref }}
+          RESUME_MANIFEST_SHA256: ${{ inputs.resume_manifest_sha256 }}
+          ARCHIVE_INDEX_SHA256: ${{ inputs.archive_index_sha256 }}
+          CONFIRM_TRANSFER: ${{ inputs.confirm_transfer }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'navasanganakah' }}
+          KAGGLE_API_TOKEN: ${{ inputs.operation != 'verify-restore' && secrets.KAGGLE_API_TOKEN || '' }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || vars.R2_MODEL_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_PAGER: ""
+        run: python tools/checkpoint_store.py workflow
+      - name: Prepare verified registry update
+        if: inputs.operation == 'archive'
+        run: python tools/checkpoint_store.py register --registry registry/scratch-checkpoints.json --receipt checkpoint-receipt.json --output checkpoint-registry-proposal.json
+      - name: Retain metadata receipts only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-metadata-${{ github.run_id }}
+          path: |
+            connection-report.json
+            checkpoint-receipt.json
+            restore-dataset-report.json
+            checkpoint-registry-proposal.json
+          if-no-files-found: ignore
+          retention-days: 30

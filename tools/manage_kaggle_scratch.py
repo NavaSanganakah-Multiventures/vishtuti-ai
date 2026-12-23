@@ -97,7 +97,8 @@ def bundle_hash(root: Path) -> str:
 def make_resume_request(*, owner: str, run_id: str, commit: str, mode: str,
                         parent_kernel_ref: str, parent_manifest_sha256: str,
                         dataset_ref: str, manifests_sha256: str, settings: dict,
-                        confirm_submit: bool = False, run_attempt: int = 1) -> dict:
+                        confirm_submit: bool = False, run_attempt: int = 1,
+                        parent_restore_dataset_ref: str = "", parent_archive_index_sha256: str = "") -> dict:
     """Resume never means fresh initialization. The remote trainer rechecks every parent byte."""
     if mode not in {"plan","stage","submit"}:
         raise ValueError("invalid resume mode")
@@ -121,6 +122,15 @@ def make_resume_request(*, owner: str, run_id: str, commit: str, mode: str,
         timeout_seconds=settings["timeout_seconds"],optimizer=settings["optimizer"])
     if parent_kernel_ref==req["kernel_ref"] or dataset_ref.split("/")[1]==parent_kernel_ref.split("/")[1]:
         raise ValueError("new kernel, parent kernel and corpus must not collide")
+    if bool(parent_restore_dataset_ref) != bool(parent_archive_index_sha256):
+        raise ValueError("restored parent requires both private dataset and approved archive index digest")
+    if parent_restore_dataset_ref:
+        validate_dataset_ref(parent_restore_dataset_ref)
+        restore_owner, restore_slug = parent_restore_dataset_ref.split("/")
+        if (restore_owner != owner or re.fullmatch(r"vishtuti-scratch-restore-[1-9][0-9]{0,19}", restore_slug) is None
+                or parent_restore_dataset_ref == dataset_ref):
+            raise ValueError("restored parent must be an owned distinct checkpoint dataset")
+        require_match(HEX_RE, parent_archive_index_sha256, "approved archive index SHA-256")
     training=mode=="submit"
     if training and (confirm_submit is not True or run_attempt!=1):
         raise ValueError("resume submit requires explicit confirmation and a fresh dispatch")
@@ -128,6 +138,9 @@ def make_resume_request(*, owner: str, run_id: str, commit: str, mode: str,
                accelerator="NvidiaTeslaT4" if training else None,
                resume={"parent_kernel_ref":parent_kernel_ref,"parent_manifest_sha256":parent_manifest_sha256,
                        "next_stage":settings["resume_next_stage"],"planned_additional_steps":steps})
+    if parent_restore_dataset_ref:
+        req["resume"].update(parent_restore_dataset_ref=parent_restore_dataset_ref,
+                             parent_archive_index_sha256=parent_archive_index_sha256)
     return req
 
 
@@ -229,7 +242,12 @@ def verified_parent(input_root, source):
     resume=REQUEST["resume"]
     owner, slug = resume["parent_kernel_ref"].split("/")
     root = input_root.resolve(strict=True)
-    locations=(root / slug,root / "notebooks" / owner / slug,root / owner / slug)
+    restored=resume.get("parent_restore_dataset_ref")
+    if restored:
+        restore_owner, restore_slug=restored.split("/")
+        locations=(root / restore_slug, root / "datasets" / restore_owner / restore_slug, root / restore_owner / restore_slug)
+    else:
+        locations=(root / slug,root / "notebooks" / owner / slug,root / owner / slug)
     found={p.resolve(strict=True) for p in locations if p.is_dir()}
     if len(found)!=1:
         raise ValueError("approved prior Kaggle kernel must resolve to exactly one mounted directory")
@@ -261,7 +279,19 @@ def verified_parent(input_root, source):
             raise ValueError("next-stage resume must advance exactly one stage")
     elif old_length!=new_length:
         raise ValueError("same-stage resume requires the prior training length")
-    candidate=(prior / ("candidate-" + slug)).resolve(strict=True)
+    if restored:
+        archive=bounded_json(prior,"ARCHIVE_INDEX.json")
+        if (hashlib.sha256((prior/"ARCHIVE_INDEX.json").read_bytes()).hexdigest()!=resume["parent_archive_index_sha256"]
+                or archive.get("schema")!="vishtuti-r2-checkpoint-index-v1"
+                or archive.get("summary",{}).get("resume_manifest_sha256")!=resume["parent_manifest_sha256"]
+                or archive.get("summary",{}).get("kernel_ref")!=resume["parent_kernel_ref"]):
+            raise ValueError("restored private dataset archive index mismatch")
+        for name in ("KAGGLE_RUN_REQUEST.json","KAGGLE_RUN_STATUS.json"):
+            if hashlib.sha256((prior/name).read_bytes()).hexdigest()!=archive.get("files",{}).get(name,{}).get("sha256"):
+                raise ValueError("restored Kaggle metadata checksum differs")
+        candidate=prior
+    else:
+        candidate=(prior / ("candidate-" + slug)).resolve(strict=True)
     if not candidate.is_dir() or not candidate.is_relative_to(prior):
         raise ValueError("prior candidate path escaped mounted kernel")
     digest=manifest_digest(candidate)
@@ -338,6 +368,8 @@ def package(repo: Path, output: Path, request: dict) -> dict:
     files = source_payload(repo)
     full_request = dict(request)
     full_request["packaged_source_sha256"] = {name: item["sha256"] for name, item in files.items()}
+    resume_info = request.get("resume") or {}
+    restored = resume_info.get("parent_restore_dataset_ref")
     metadata = {
         "id": request["kernel_ref"],
         "title": "Vishtuti scratch " + request["kernel_ref"].split("-")[-1],
@@ -346,8 +378,8 @@ def package(repo: Path, output: Path, request: dict) -> dict:
         "is_private": True,
         "enable_gpu": bool(request["training_requested"]),
         "enable_internet": False,
-        "dataset_sources": [request["dataset_ref"]] if request["dataset_ref"] else [],
-        "competition_sources": [], "kernel_sources": [request["resume"]["parent_kernel_ref"]] if request.get("resume") else [], "model_sources": [],
+        "dataset_sources": ([request["dataset_ref"]] if request["dataset_ref"] else []) + ([restored] if restored else []),
+        "competition_sources": [], "kernel_sources": [resume_info["parent_kernel_ref"]] if resume_info and not restored else [], "model_sources": [],
     }
     program = ("REQUEST_JSON = " + repr(json.dumps(full_request, ensure_ascii=False, sort_keys=True)) + "\n"
                + "FILES_JSON = " + repr(json.dumps(files, sort_keys=True)) + "\n"
@@ -521,7 +553,9 @@ def resume_workflow():
         parent_kernel_ref=env["PARENT_KERNEL_REF"],parent_manifest_sha256=env["PARENT_MANIFEST_SHA256"],
         dataset_ref=env["DATASET_REF"],manifests_sha256=env["MANIFESTS_SHA256"],
         settings=json.loads(env["RESUME_SETTINGS"]),confirm_submit=env.get("CONFIRM_SUBMIT","").lower()=="true",
-        run_attempt=int(env.get("GITHUB_RUN_ATTEMPT","1")))
+        run_attempt=int(env.get("GITHUB_RUN_ATTEMPT","1")),
+        parent_restore_dataset_ref=env.get("PARENT_RESTORE_DATASET_REF",""),
+        parent_archive_index_sha256=env.get("PARENT_ARCHIVE_INDEX_SHA256",""))
     repo=Path.cwd()
     # Refuse packaging resume requests until the reviewed trainer actually
     # provides the complete CLI. It must never silently fall back to fresh.
