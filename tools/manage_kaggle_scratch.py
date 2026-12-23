@@ -478,7 +478,7 @@ def workflow():
         validate_collected(owner, ref, dest)
         return
     request = make_request(owner=owner, run_id=env["GITHUB_RUN_ID"], commit=env["GITHUB_SHA"],
-                           profile=env.get("PROFILE") or "large", max_length=int(env.get("MAX_LENGTH") or "512"),
+                           profile=env.get("PROFILE") or "starter", max_length=int(env.get("MAX_LENGTH") or "512"),
                            mode=mode, dataset_ref=env.get("DATASET_REF", ""),
                            manifests_sha256=env.get("MANIFESTS_SHA256", ""),
                            max_steps=int(env.get("MAX_STEPS", "0") or 0),
