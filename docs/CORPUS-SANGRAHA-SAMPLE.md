@@ -58,11 +58,20 @@ eng 40000 → 39545 → 1200 (3,137,159 chars)। कुल **3600 rows**।
 - यह sample ~10.25M अक्षरों का है — tokenizer व starter training की
   शुरुआत के लिए, 1.16B-scale pretraining के लिए पर्याप्त नहीं।
 
-## अगले चरण (अलग approval के साथ)
+## अगला चरण — dataset बन गया (2026-12-23)
 
-1. ZIP को private R2 `scratch-corpus/` prefix पर रखें ( immutable key )।
-2. Actions → **Vishtuti private corpus preparation** →
-   `validate` से exact ZIP hash जाँचें, फिर `create-private` से
-   Kaggle dataset बनवाएँ (bundle hash ऊपर दिया है)।
-3. Training submit अलग explicit confirmation से ही होगा
-   (`kaggle/scratch/README.md` का plan → stage → submit क्रम)।
+R2 route के बजाय उसी `stage_zip` validated folder से सीधे
+`kaggle datasets create` किया गया (private dataset):
+
+- Ref: `nasven/vishtuti-scratch-corpus-v1`, version **1, ready**
+- Server से manifests दोबारा download करके bundle hash पुनः गणना की:
+  `49be8fa09b9ccbbbc044119c398ec6f80b116cd63a82ee26fe28e8c26abbc49e` ✅ match
+- Flat layout: `train.jsonl`, `train-manifest.json`,
+  `validation.jsonl`, `validation-manifest.json`, `test-manifest.json`
+  (raw test text dataset में नहीं है)
+
+## उसके बाद (अलग approval के साथ)
+
+Training submit अलग explicit confirmation से ही होगा
+(`kaggle/scratch/README.md` का plan → stage → submit क्रम;
+dataset ref + bundle hash ऊपर दिए हैं)।
