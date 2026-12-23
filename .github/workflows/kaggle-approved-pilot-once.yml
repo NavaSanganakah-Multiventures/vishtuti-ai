@@ -1,0 +1,45 @@
+name: Vishtuti owner-approved initial GPU pilot
+on:
+  schedule:
+    - cron: '11,41 4-9 23 12 *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vishtuti-kaggle-control
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle==2.2.5' 'six==1.17.0'
+      - name: Run only approved one-time five-step pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET || vars.R2_MODEL_BUCKET || secrets.R2_MODEL_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: python tools/approved_pilot_once.py
+      - name: Retain sanitized run metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: approved-pilot-${{ github.run_id }}
+          path: |
+            kaggle-scratch-package/run-request.json
+            kaggle-scratch-package/kernel-metadata.json
+            kaggle-scratch-package/preflight-report.json
+          if-no-files-found: ignore
+          retention-days: 14

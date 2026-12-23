@@ -370,6 +370,12 @@ def package(repo: Path, output: Path, request: dict) -> dict:
     full_request["packaged_source_sha256"] = {name: item["sha256"] for name, item in files.items()}
     resume_info = request.get("resume") or {}
     restored = resume_info.get("parent_restore_dataset_ref")
+    dataset_source = request["dataset_ref"]
+    if "dataset_version" in request:
+        version = request["dataset_version"]
+        if not dataset_source or type(version) is not int or version < 1:
+            raise ValueError("invalid pinned dataset version")
+        dataset_source += "/" + str(version)
     metadata = {
         "id": request["kernel_ref"],
         "title": "Vishtuti scratch " + request["kernel_ref"].split("-")[-1],
@@ -378,7 +384,7 @@ def package(repo: Path, output: Path, request: dict) -> dict:
         "is_private": True,
         "enable_gpu": bool(request["training_requested"]),
         "enable_internet": False,
-        "dataset_sources": ([request["dataset_ref"]] if request["dataset_ref"] else []) + ([restored] if restored else []),
+        "dataset_sources": ([dataset_source] if dataset_source else []) + ([restored] if restored else []),
         "competition_sources": [], "kernel_sources": [resume_info["parent_kernel_ref"]] if resume_info and not restored else [], "model_sources": [],
     }
     program = ("REQUEST_JSON = " + repr(json.dumps(full_request, ensure_ascii=False, sort_keys=True)) + "\n"
@@ -509,6 +515,10 @@ def workflow():
         execute(collect_command(owner, ref, dest))
         validate_collected(owner, ref, dest)
         return
+    # This exact fixture is reserved for the reviewed one-attempt schedule.
+    # Do not allow a manual dispatch racing the schedule to launch a second pilot.
+    if mode == "submit" and env.get("DATASET_REF") == "nasven/vishtuti-scratch-pilot-51235532071":
+        raise ValueError("initial pilot fixture is reserved for the reviewed one-time queue")
     request = make_request(owner=owner, run_id=env["GITHUB_RUN_ID"], commit=env["GITHUB_SHA"],
                            profile=env.get("PROFILE") or "starter", max_length=int(env.get("MAX_LENGTH") or "512"),
                            mode=mode, dataset_ref=env.get("DATASET_REF", ""),
@@ -522,7 +532,7 @@ def workflow():
     preflight_and_package(repo,request)
 
 
-def preflight_and_package(repo: Path, request: dict):
+def preflight_and_package(repo: Path, request: dict, before_submit=None):
     mode=request["mode"]
     # Run the reviewed model/resource preflight before packaging or any remote submission.
     estimate = subprocess.run([sys.executable, str(repo / "tools/train_scratch.py"),
@@ -540,6 +550,10 @@ def preflight_and_package(repo: Path, request: dict):
     print(json.dumps({"kernel_ref": generated["kernel_ref"], "mode": mode,
                       "source_commit": generated["source_commit"], "training_requested": generated["training_requested"]}))
     if mode != "plan":
+        if before_submit is not None:
+            if mode != "submit":
+                raise ValueError("submit guard requires a GPU submit")
+            before_submit()
         execute(push_command(bundle, request))
 
 
