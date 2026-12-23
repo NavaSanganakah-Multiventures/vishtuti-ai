@@ -10,6 +10,7 @@ In the protected `kaggle-control` GitHub environment:
 - `R2_ACCOUNT_ID`
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET` (optional when not configured as a Variable)
 
 Repository Variables: `R2_BUCKET` (exact lowercase name of the one private bucket, not its URL) and `KAGGLE_OWNER` (owner username). `R2_BUCKET` may alternatively be a Secret in the protected environment. If the same name is both a variable and secret, the variable takes precedence. Use Object Read & Write access restricted to that bucket, not whole-account admin. A shared credential works for all operations; optional separate read-only corpus credentials are supported in the corpus workflow. Never log or put secret values in Git, Kaggle notebook code, model artifacts, or chat. Set private bucket permissions and consider lock rules for the checkpoint prefix; no public bucket access is required. Data stays under `scratch-corpus/`, model snapshots under `scratch-checkpoints/v1/<resume-manifest-sha256>/`. This differs from model release publishing.
 
