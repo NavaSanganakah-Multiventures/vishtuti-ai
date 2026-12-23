@@ -460,7 +460,7 @@ def run_training(args, profile, audited, estimate, parent=None):
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profiles",type=Path,default=Path(__file__).resolve().parents[1]/"configs/scratch_profiles.json")
-    parser.add_argument("--profile",choices=("smoke","starter","medium","large"),default="large")
+    parser.add_argument("--profile",choices=("smoke","starter","medium","large"),default="starter")
     parser.add_argument("--max-length",type=int,default=512)
     parser.add_argument("--memory-budget-gib",type=float,default=16.0)
     parser.add_argument("--host-memory-budget-gib",type=float,default=16.0)
