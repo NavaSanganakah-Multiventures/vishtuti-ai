@@ -387,6 +387,10 @@ def package(repo: Path, output: Path, request: dict) -> dict:
         "dataset_sources": ([dataset_source] if dataset_source else []) + ([restored] if restored else []),
         "competition_sources": [], "kernel_sources": [resume_info["parent_kernel_ref"]] if resume_info and not restored else [], "model_sources": [],
     }
+    if request["training_requested"]:
+        if request.get("accelerator") not in ACCELERATORS:
+            raise ValueError("invalid explicit accelerator for training metadata")
+        metadata["machine_shape"] = request["accelerator"]
     program = ("REQUEST_JSON = " + repr(json.dumps(full_request, ensure_ascii=False, sort_keys=True)) + "\n"
                + "FILES_JSON = " + repr(json.dumps(files, sort_keys=True)) + "\n"
                + "DATA_FILES = " + repr(DATA_FILES) + "\n"
