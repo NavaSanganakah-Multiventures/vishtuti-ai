@@ -36,6 +36,11 @@ def int_field(value, name, minimum=0):
     return value
 
 
+def valid_stage(profile, stage):
+    return (profile in kaggle.PROFILES and type(stage) is int and stage in kaggle.LENGTHS
+            and ((profile == "smoke" and stage <= 64) or (profile != "smoke" and stage >= 512)))
+
+
 def file_digest(path):
     h = hashlib.sha256()
     require(path.is_file() and not path.is_symlink(), "non-regular checkpoint file")
@@ -150,13 +155,13 @@ def inspect(paths, owner, ref, expected_manifest):
             parent == lineage.get("parent_manifest_sha256") and
             start == lineage.get("stage_start_cursor") and
             stage == tc.get("stage_length_cap") == request.get("actual_training_length") and
-            tc.get("profile") == request.get("profile") in kaggle.PROFILES and
-            tc.get("optimizer") == request.get("optimizer") and
+            tc.get("profile") == request.get("profile") and valid_stage(tc.get("profile"), stage) and
+            tc.get("optimizer") == request.get("optimizer") in {"adamw", "adafactor"} and
             steps == tc.get("max_steps") == request.get("max_steps") and
             tokens == marker.get("supervised_training_tokens"),
             "inconsistent checkpoint counters or training settings")
     bundle = hash_label(request.get("manifest_bundle_sha256"))
-    require(tokens >= steps and tokens <= steps * (stage - 1), "invalid supervised token count")
+    require(1 <= steps <= 1000 and tokens >= steps and tokens <= steps * (stage - 1), "invalid step or supervised token count")
     return {
         "schema": "vishtuti-r2-checkpoint-index-v1",
         "summary": {"kernel_ref": ref, "source_commit": commit, "profile": request["profile"],
@@ -306,7 +311,7 @@ def register(registry, receipt):
         ("stage_length", "successful_steps", "prior_optimizer_steps", "next_segment_cursor",
          "session_start_cursor", "stage_segment_count", "cumulative_successful_steps",
          "session_supervised_tokens")]
-    require(stage in kaggle.LENGTHS and 0 <= start < end <= size and
+    require(valid_stage(receipt["profile"], stage) and 1 <= steps <= 1000 and 0 <= start < end <= size and
             steps == end-start and cumulative == prior+steps and steps <= tokens <= steps*(stage-1),
             "invalid registry counters")
     rows = registry["checkpoints"]
