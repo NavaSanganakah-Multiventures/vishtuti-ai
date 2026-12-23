@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import checkpoint_store as c
@@ -230,6 +231,19 @@ class CheckpointTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"exact lowercase bucket name"):
                 c.R2("a"*32,"https://private-endpoint.example")
             self.assertEqual(c.R2("a"*32," sample-bucket ").bucket,"sample-bucket")
+
+    def test_connection_check_reports_kaggle_even_when_bucket_missing(self):
+        env={"GITHUB_REF":"refs/heads/main","OPERATION":"check","R2_ACCOUNT_ID":"a"*32,
+             "R2_MODEL_BUCKET":"","KAGGLE_API_TOKEN":"fixture-token"}
+        with patch.dict(os.environ,env,clear=True), patch.object(c.subprocess,"run",return_value=SimpleNamespace(returncode=0)) as run, patch.object(c,"write_new") as write:
+            with self.assertRaises(ValueError):
+                c.workflow()
+            run.assert_called_once()
+            report=write.call_args.args[1]
+            self.assertTrue(report["kaggle_api_reachable"])
+            self.assertFalse(report["r2_bucket_reachable"])
+            self.assertIn("R2_BUCKET is missing",report["r2_error"])
+            self.assertNotIn("fixture-token",json.dumps(report))
 
     def test_r2_write_is_conditional_and_readback_required(self):
         local=self.candidate/"model.safetensors"
