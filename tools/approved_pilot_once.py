@@ -19,7 +19,11 @@ MANIFEST = "e33a344e87498bf7061cc147adce6a7efecd85eaa509e11e9fdbf2947f91fd48"
 START = datetime(2026, 12, 23, 4, tzinfo=timezone.utc)
 END = datetime(2026, 12, 23, 10, tzinfo=timezone.utc)
 REF = OWNER + "/vishtuti-scratch-pilot-" + PILOT_ID
-CLAIM = "scratch-control/pilot-once/" + PILOT_ID + ".json"
+PREVIOUS_CLAIM = "scratch-control/pilot-once/" + PILOT_ID + ".json"
+PREVIOUS_RUN = "51257490779"
+PREVIOUS_KERNEL = OWNER + "/vishtuti-scratch-" + PREVIOUS_RUN
+PREVIOUS_COMMIT = "c6e54e30f5ee2e0d8308422c1f790b4427d7396a"
+CLAIM = "scratch-control/pilot-once/" + PILOT_ID + "-retry-after-" + PREVIOUS_RUN + ".json"
 # The verified creation receipt is 03:13:48 UTC; use an earlier conservative cutoff.
 
 
@@ -73,12 +77,41 @@ def checked_dataset(api=None, request_type=None):
             raise ValueError("approved manifest bundle mismatch")
 
 
+def verify_previous_failure_and_quota(store, api=None):
+    # The first claim is immutable, and the new attempt must be linked to it.
+    with tempfile.TemporaryDirectory() as temp:
+        receipt=Path(temp)/"previous-claim.json"
+        store.get(PREVIOUS_CLAIM,receipt,8192)
+        old=json.loads(receipt.read_text(encoding="utf-8"))
+    if any(old.get(key)!=value for key,value in {
+        "github_run_id":PREVIOUS_RUN,"kernel_ref":PREVIOUS_KERNEL,
+        "source_commit":PREVIOUS_COMMIT,"manifest_bundle_sha256":MANIFEST}.items()):
+        raise ValueError("previous pilot claim mismatch")
+    if api is None:
+        from kaggle import api
+    # Require the pinned failed version and the actual CUDA refusal; never
+    # submit when the old version is still active or its state is unclear.
+    for ref in (PREVIOUS_KERNEL, PREVIOUS_KERNEL+"/1"):
+        status=api.kernels_status(ref).status
+        if getattr(status,"name",str(status)).upper() not in {"ERROR","FAILED"}:
+            raise ValueError("previous pilot failure not confirmed")
+    if "CUDA explicitly requested but unavailable" not in api.kernels_logs(PREVIOUS_KERNEL+"/1"):
+        raise ValueError("previous pilot CUDA refusal not verified")
+    quota=api.quota_view().gpu_quota
+    if quota is None:
+        raise ValueError("GPU quota cannot be verified")
+    available=(quota.total_time_allowed-quota.time_used).total_seconds()
+    if available < 3600:
+        raise ValueError("insufficient free weekly GPU quota for one-hour cap")
+    print("Previous GPU allocation failure and available weekly GPU quota verified.")
+
+
 def claim_once(store, request, run_id):
     # Unlike put_once(), a previously identical claim is NOT accepted:
     # only a confirmed fresh conditional put permits submitting.
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "claim.json"
-        path.write_bytes(control.canonical({"purpose":"owner-approved five-step starter pilot",
+        path.write_bytes(control.canonical({"purpose":"owner-approved five-step retry after verified accelerator refusal","retry_of":PREVIOUS_KERNEL,
             "github_run_id":run_id,"kernel_ref":request["kernel_ref"],
             "source_commit":request["source_commit"],"manifest_bundle_sha256":MANIFEST}))
         store.call("put-object", CLAIM, "--if-none-match", "*", "--body", str(path))
@@ -94,6 +127,8 @@ def run(env, now):
         return
     if not env.get("KAGGLE_API_TOKEN"):
         raise ValueError("Kaggle credential unavailable")
+    store=archive.R2(env.get("R2_ACCOUNT_ID",""),env.get("R2_MODEL_BUCKET",""))
+    verify_previous_failure_and_quota(store)
     # The initial private pilot used exactly this dataset and manifest bundle.
     check_no_manual_run()
     print('No manual GPU dispatch found; checking private pilot dataset.')
@@ -104,11 +139,12 @@ def run(env, now):
         manifests_sha256=MANIFEST,max_steps=5,memory_budget_gib=15,
         timeout_seconds=3600,optimizer="adafactor",confirm_submit=True,run_attempt=1)
     request["dataset_version"] = 1
-    store=archive.R2(env.get("R2_ACCOUNT_ID",""),env.get("R2_MODEL_BUCKET",""))
+    request["retry_of"] = PREVIOUS_KERNEL
     def before_submit():
         if not eligible(datetime.now(timezone.utc),env):
             raise ValueError("pilot authorization window closed")
         check_no_manual_run()
+        verify_previous_failure_and_quota(store)
         claim_once(store,request,env["GITHUB_RUN_ID"])
         print("New one-time claim verified; proceeding to bounded GPU submission.")
         # No R2 credential belongs in a Kaggle CLI process or package.
