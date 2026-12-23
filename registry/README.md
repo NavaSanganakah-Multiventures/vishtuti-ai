@@ -50,3 +50,7 @@ python tools/data_ledger.py audit --manifest ./foundation-manifests/train.json .
 ```
 
 A completed run audit checks actual log SHA and aggregated counts against declared consumption and refuses any validation/test record as consumed training. This validates recorded data, not the truthfulness of trainer instrumentation; that needs code review. The current legacy training script does not yet emit this per-presentation log. Before any future real training integrate instrumentation at the consumed batch, validate the manifest and tokenizer, then version a separate model artifact. Keep test metrics and evidence; do not label a planned run or aligned UNTRAINED checkpoint as learned.
+
+## Scratch checkpoint archive registry
+
+[`scratch-checkpoints.json`](scratch-checkpoints.json) indexes independently verified private R2 backup receipts, not planned or failed jobs. It starts empty. Register each completed part through a reviewed PR using the tool documented in [checkpoint archive operations](../kaggle/scratch/CHECKPOINT-ARCHIVE.md); it stores only model identity, immutable hashes and actual aggregate training counters, not record IDs, model bytes or secrets. Part status in private operational logs is distinct from a verified archive. CI audits the lineage, cursor and immutability of entries; the local trainer still verifies actual bytes and source manifests before training.
