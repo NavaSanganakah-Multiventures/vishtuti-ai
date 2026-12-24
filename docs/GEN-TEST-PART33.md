@@ -47,3 +47,19 @@ Script: `kaggle-gen/gen_test.py` (pinned `scratch_model.py` hash-verified)।
    मौजूदा corpus पर ज़्यादा epochs से सीमित लाभ (validation plateau)।
 3. दोनों का क्रम: पहले generation-capable scale का corpus,
    फिर stages — pipeline अब proven है, हर part ~15–30 मिनट में चलता है।
+
+## Corpus-v2 Part16 पर पुनः परीक्षण (2026-12-24)
+
+Kernel `nasven/vishtuti-gen-test` v2 (Part16 candidate mount करके):
+
+- Fertility: Hindi 1.48, Sanskrit 1.61, English 4.31 char/token —
+  वाक्य-स्तर पर v1 tokenizer जैसा ही (शब्द-स्तर पर सुधार देखा गया था)।
+- Greedy generation सभी prompts पर repetition-loop
+  (`की की की...`, `the the the...`) — v1 candidate जैसा ही pattern।
+- Sampled Hindi: Devanagari-क्रम सही दिशा में, अर्थहीन।
+
+निष्कर्ष अपरिवर्तित: ~3.5M supervised tokens (v2, 8000 steps) पर
+100M base अभी language नहीं बना है। Loss घट रहा है (validation
+7.41 → 3.88, Parts 1–16) — training जारी रखने का औचित्य है,
+पर generation usable होने के लिए epoch/stages पूरे होने तक
+और tokens लगेंगे। Candidate `not promoted` ही रहेगा।
