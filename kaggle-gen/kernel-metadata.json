@@ -10,6 +10,6 @@
   "machine_shape": "NvidiaTeslaT4",
   "dataset_sources": [],
   "competition_sources": [],
-  "kernel_sources": ["nasven/vishtuti-scratch-51493427588"],
+  "kernel_sources": ["nasven/vishtuti-scratch-51617771089"],
   "model_sources": []
 }
