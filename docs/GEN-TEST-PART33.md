@@ -1,0 +1,49 @@
+# Part33 candidate — generation quality test (2026-12-24)
+
+Kernel: `nasven/vishtuti-gen-test` v1 (COMPLETE)। Candidate:
+Part33 resume manifest `3578ca05...` (512+1024 epochs complete)।
+Script: `kaggle-gen/gen_test.py` (pinned `scratch_model.py` hash-verified)।
+कोई training नहीं — सिर्फ़ inference, greedy 100 tokens + 1 sampled।
+
+## Fertility (नया tokenizer, इसी corpus से trained)
+
+| भाषा | Old tokenizer | New tokenizer |
+|---|---|---|
+| Hindi | 0.88 char/token | **1.48** |
+| Sanskrit | 0.88 | **1.61** |
+| English | 4.31 | 4.31 |
+
+सुधार स्पष्ट है पर Hindi अभी भी English से ~3x पीछे — 18 MB corpus
+पर trained 32k BPE में Devanagari merges सीमित हैं। Roundtrip तीनों
+भाषाओं में exact।
+
+## Generation नमूने (verbatim सार)
+
+- hi-policy (greedy): `विदुर नीति के अनुसार मनुष्य को हमेशार्रार्यार्यार्या...` — loop
+- hi-question (greedy): `तुम कौन हो...? की की की की...` — loop
+- sa-grammar (greedy): `...मेल को की ही की की की...` — loop
+- en-fact / en-science / code (greedy): `the the the the...` — loop
+- hi-policy (sampled, temp 0.8): `हमेशा के किशार से मुविने के लियानाने...` —
+  Devanagari अक्षर-क्रम सही, अर्थहीन
+
+## निष्कर्ष
+
+- Loss घटा (7.53 → 3.66 validation) और tokenizer सुधरा, पर
+  **generation गुणवत्ता अभी usable नहीं है** — सातों prompts पर
+  greedy repetition-loop, sampled में भी अर्थहीन Hindi।
+- यह 100M model पर ~9M supervised tokens के बाद अपेक्षित है:
+  bottleneck अब **data scale** है, pipeline नहीं। 18 MB corpus से
+  भाषा नहीं बनती — 10–100x ज़्यादा tokens चाहिए होंगे।
+- Candidate `completed_candidate_not_promoted` ही रहेगा;
+  production पर नहीं जाएगा। पुराना `v2.1-pure` ही production है।
+
+## आगे के रास्ते (निर्णय बाक़ी)
+
+1. Corpus विस्तार: Sangraha के और shards लेकर corpus-v2
+   (trainer cap train ≤64 MiB तक) — फिर नई lineage/run पर training।
+   मौजूदा lineage का corpus resume-contract से बँधा है, इसलिए
+   विस्तार संभवतः नई dataset version/lineage माँगेगा।
+2. Curriculum जारी: 2048 stage (memory estimate 2.64 GiB, fit) —
+   मौजूदा corpus पर ज़्यादा epochs से सीमित लाभ (validation plateau)।
+3. दोनों का क्रम: पहले generation-capable scale का corpus,
+   फिर stages — pipeline अब proven है, हर part ~15–30 मिनट में चलता है।
