@@ -70,6 +70,29 @@ R2 route के बजाय उसी `stage_zip` validated folder से स�
   `validation.jsonl`, `validation-manifest.json`, `test-manifest.json`
   (raw test text dataset में नहीं है)
 
+## Corpus v2 — बड़ा sample (2026-12-24)
+
+Part33 generation test ने दिखाया कि bottleneck data scale है
+(greedy loops, sampled output अर्थहीन; देखिए `GEN-TEST-PART33.md`)।
+इसलिए उसी तीन shards से reservoir sampling (seed 42, पूरे shard
+पर) के साथ बड़ा sample बनाया गया — builder में `--reservoir` mode:
+
+- प्रति भाषा 3600 docs (कुल **10800**): hin 7,750,181 chars,
+  san 13,194,093 chars, eng 9,587,878 chars (~30.5M अक्षर, 64 MB JSONL)
+- Splits: train **8599** (53,538,392 bytes — 64 MiB cap के अंदर),
+  validation 1114, test 1087 (audit-only)
+- Source JSONL SHA-256:
+  `83e015d5a7f2bb6c1c6d552910c92151361ea063a8ea17cf29e1fb67d5690940`
+- Corpus ZIP SHA-256:
+  `97abf1d3056555e095f0909c0fc9e63c31ab91d0b61c9cb755853b07a660ab84`
+- Bundle SHA-256:
+  `0e01053eab2cfc8bffafb94b7fde23335e5c1d99d41548a7a028878ea6b5a705`
+- Dataset: `nasven/vishtuti-scratch-corpus-v2` version 1 **ready**
+  (private, सीधे `kaggle datasets create` से; server manifests से
+  bundle hash पुनः verify — match ✅)
+- स्थिति: **prepared_not_trained** — v2 नई lineage है; v1 candidate
+  से resume नहीं होगा (tokenizer/corpus अलग)।
+
 ## उसके बाद (अलग approval के साथ)
 
 Training submit अलग explicit confirmation से ही होगा

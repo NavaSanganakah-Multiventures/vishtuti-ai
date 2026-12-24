@@ -28,11 +28,19 @@ SPECIALS = ["<|endoftext|>", "<|pad|>", "<|bos|>", "<|system|>", "<|user|>", "<|
 REVISION = "8b813c3"
 
 
-def fetch_rows(parquet: Path, limit: int) -> list[dict]:
-    query = (
-        f"SELECT doc_id, type, text FROM read_parquet('{parquet.as_posix()}') "
-        f"WHERE length(text) BETWEEN 300 AND 30000 LIMIT {limit}"
-    )
+def fetch_rows(parquet: Path, limit: int, reservoir: int = 0) -> list[dict]:
+    if reservoir:
+        # Deterministic reservoir sample across the whole shard (avoids
+        # source-order bias of a plain LIMIT). Length filtering in Python.
+        query = (
+            f"SELECT doc_id, type, text FROM read_parquet('{parquet.as_posix()}') "
+            f"USING SAMPLE {reservoir} ROWS (reservoir, 42)"
+        )
+    else:
+        query = (
+            f"SELECT doc_id, type, text FROM read_parquet('{parquet.as_posix()}') "
+            f"WHERE length(text) BETWEEN 300 AND 30000 LIMIT {limit}"
+        )
     proc = subprocess.run(["duckdb", "-no-agent", "-json", "-c", query],
                           capture_output=True, text=True, check=False, timeout=1800)
     if proc.returncode != 0:
@@ -59,6 +67,8 @@ def main() -> int:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--rows-per-lang", type=int, default=1200)
     ap.add_argument("--fetch-limit", type=int, default=40000)
+    ap.add_argument("--reservoir", type=int, default=0,
+                    help="If >0, reservoir-sample this many rows across the whole shard (seed 42) instead of LIMIT")
     args = ap.parse_args()
     if args.out.exists():
         print(f"output exists, refusing to overwrite: {args.out}", file=sys.stderr)
@@ -67,7 +77,7 @@ def main() -> int:
     selected_all: list[dict] = []
     stats: dict[str, dict] = {}
     for lang in ("hin", "san", "eng"):
-        rows = fetch_rows(getattr(args, lang), args.fetch_limit)
+        rows = fetch_rows(getattr(args, lang), args.fetch_limit, args.reservoir)
         rejected = collections.Counter()
         pool: list[dict] = []
         seen_text: set[str] = set()
@@ -77,6 +87,9 @@ def main() -> int:
             doc_id = str(row.get("doc_id") or "").strip()
             if not text or not doc_id:
                 rejected["empty"] += 1
+                continue
+            if not (300 <= len(text) <= 30000):
+                rejected["length"] += 1
                 continue
             if any(tok in text for tok in SPECIALS):
                 rejected["special_token"] += 1
