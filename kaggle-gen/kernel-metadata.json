@@ -1,0 +1,15 @@
+{
+  "id": "nasven/vishtuti-gen-test",
+  "title": "Vishtuti Gen Test",
+  "code_file": "gen_test.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": ["nasven/vishtuti-scratch-51493427588"],
+  "model_sources": []
+}
