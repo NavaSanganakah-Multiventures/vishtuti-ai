@@ -79,3 +79,21 @@ quality में मापने योग्य सुधार नहीं �
 corpus scale (64 MiB cap से आगे streaming design) या बहुत ज़्यादा
 epochs लगेंगे। Candidate `not promoted` ही रहेगा; training
 curriculum के अनुसार जारी है।
+
+## Corpus-v2 Part61 (512-epoch complete) पर पुनः परीक्षण (2026-12-25)
+
+Kernel `nasven/vishtuti-gen-test` v4 (Part61 candidate mount):
+
+- Fertility अपरिवर्तित (Hindi 1.48 char/token) — tokenizer वही है।
+- Greedy generation सभी prompts पर repetition-loop
+  (`की की की...`, `the the the...`) — Part16/40 जैसा ही pattern,
+  हालांकि Hindi fragments पहले से अधिक शब्द-जैसे (`किया किया`,
+  `के लिए के लिए`)।
+- Sampled hi-policy: `हमेशा थी।` पर EOS — पहला छोटा सार्थक वाक्यांश,
+  पर अर्थ-निरंतरता अभी नहीं बनती।
+
+निष्कर्ष: validation 7.41 → 3.456 (512-epoch) घटा और sampled
+output में सूक्ष्म सुधार है, पर **generation अभी usable नहीं**।
+Candidate `not promoted` रहेगा। अगला चरण curriculum का 1024
+stage है; generation usable होने के लिए और tokens (1024 epoch
+तथा संभवतः बड़ा corpus) लगेंगे।
