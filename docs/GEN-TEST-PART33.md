@@ -63,3 +63,19 @@ Kernel `nasven/vishtuti-gen-test` v2 (Part16 candidate mount करके):
 7.41 → 3.88, Parts 1–16) — training जारी रखने का औचित्य है,
 पर generation usable होने के लिए epoch/stages पूरे होने तक
 और tokens लगेंगे। Candidate `not promoted` ही रहेगा।
+
+## Corpus-v2 Part40 पर पुनः परीक्षण (2026-12-25)
+
+Kernel `nasven/vishtuti-gen-test` v3 (Part40 candidate):
+
+- Fertility अपरिवर्तित: Hindi 1.48, Sanskrit 1.61, English 4.31।
+- Greedy generation सभी prompts पर repetition-loop
+  (`की की की...`, `the the the...`) — Part16 जैसा ही pattern।
+- Sampled Hindi: Devanagari क्रम विविध हुआ, अर्थ फिर भी नहीं।
+
+Validation 3.88 (Part16) → 3.58 (Part40) घटा है, पर generation
+quality में मापने योग्य सुधार नहीं दिखा। ~8.8M supervised tokens
+(v2 cumulative) भी 100M base के लिए भाषा बनाने हेतु अपर्याप्त हैं —
+corpus scale (64 MiB cap से आगे streaming design) या बहुत ज़्यादा
+epochs लगेंगे। Candidate `not promoted` ही रहेगा; training
+curriculum के अनुसार जारी है।
