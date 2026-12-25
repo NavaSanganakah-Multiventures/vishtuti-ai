@@ -1,4 +1,16 @@
 {
-  "approved": [],
+  "approved": [
+    {
+      "approved_for_private_r2": true,
+      "dataset_ref": "nasven/vishtuti-scratch-corpus-v2",
+      "kernel_ref": "nasven/vishtuti-scratch-51760984251",
+      "manifest_bundle_sha256": "0e01053eab2cfc8bffafb94b7fde23335e5c1d99d41548a7a028878ea6b5a705",
+      "max_steps": 233,
+      "parent_manifest_sha256": "c986251a1673ceedaa5305f4b52f79198194421e9c5db2c63b5df3dbacc9e11e",
+      "profile": "starter",
+      "source_commit": "615c76365cee9726d4375f5e0aaa0601a51bcf8d",
+      "stage_length": 512
+    }
+  ],
   "schema": "vishtuti-archive-queue-v1"
 }
