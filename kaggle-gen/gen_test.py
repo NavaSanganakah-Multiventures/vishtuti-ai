@@ -1,6 +1,6 @@
 # ============================================================
 # VISHTUTI SCRATCH CANDIDATE - GENERATION QUALITY TEST
-# Corpus-v2 Part61 (512-epoch complete) checkpoint को load करके
+# Corpus-v2 Part96 (1024-epoch complete) checkpoint को load करके
 # Hindi/Sanskrit/English continuations generate करता है।
 # कोई training नहीं, सिर्फ़ inference। Internet sirf scratch_model.py
 # (pinned commit, hash-verified) लाने के लिए।
@@ -16,7 +16,7 @@ import torch
 from safetensors.torch import load_file
 from tokenizers import Tokenizer
 
-PINNED_COMMIT = "c26e0ecda87376342852959dbfb86ec501ba1c41"
+PINNED_COMMIT = "25c5ffdc3a6cf60f73b5ebb48090258a4dffc668"
 SCRATCH_MODEL_URL = (
     "https://raw.githubusercontent.com/NavaSanganakah-Multiventures/vishtuti-ai/"
     + PINNED_COMMIT + "/tools/scratch_model.py"
