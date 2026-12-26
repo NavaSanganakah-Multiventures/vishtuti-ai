@@ -64,6 +64,19 @@ Kernel `nasven/vishtuti-gen-test` v2 (Part16 candidate mount करके):
 पर generation usable होने के लिए epoch/stages पूरे होने तक
 और tokens लगेंगे। Candidate `not promoted` ही रहेगा।
 
+## Corpus-v2 Part96 (1024-epoch complete) पर परीक्षण (2026-12-26)
+
+Kernel `nasven/vishtuti-gen-test` v5:
+
+- Greedy generation सभी prompts पर repetition-loop
+  (`के साथ के साथ...`, `the the the...`) — कोई मापने योग्य सुधार नहीं।
+- Sampled hi-policy: `हमेशा है।` पर EOS — छोटा सार्थक टुकड़ा,
+  पर अर्थ-निरंतरता नहीं बनती।
+
+दोनों epochs (512+1024) के बाद भी generation usable नहीं है;
+validation loss 7.41 → 3.275 घटा है पर output गुणवत्ता tokens की
+कमी से सीमित है। Candidate `not promoted` ही रहेगा।
+
 ## Corpus-v2 Part40 पर पुनः परीक्षण (2026-12-25)
 
 Kernel `nasven/vishtuti-gen-test` v3 (Part40 candidate):
