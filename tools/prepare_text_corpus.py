@@ -14,10 +14,11 @@ import data_ledger as ledger
 import manage_kaggle_scratch as control
 from train_scratch import SPECIALS
 
-# Trainer's current single-file default. Larger reviewed shards need a
-# streaming trainer; never imply the archival size cap is the trainable size.
-MAX_SPLIT_BYTES = 64 * 1024**2
-MAX_SOURCE_BYTES = 128 * 1024**2
+# Streaming trainer (segment_stream) bounds host memory by row texts plus
+# segment metadata, so these caps are archival/preflight bounds, not
+# in-memory segment-list limits. Per-file trainer cap is --max-corpus-bytes.
+MAX_SPLIT_BYTES = 256 * 1024**2
+MAX_SOURCE_BYTES = 512 * 1024**2
 SPLITS = ("train", "validation", "test")
 SCHEME = "vishtuti-text-group-sha256-80-10-10-v1"
 

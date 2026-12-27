@@ -17,6 +17,7 @@ import sys
 
 import data_ledger as ledger
 import scratch_resume as resume
+from segment_stream import SegmentStreamer, first_segments_with_count, index_segments, shuffled_order
 
 TARGET_CONTEXT = 200000
 SPECIALS = ["<|endoftext|>", "<|pad|>", "<|bos|>", "<|system|>", "<|user|>", "<|assistant|>"]
@@ -89,8 +90,10 @@ def estimate_memory(p, length, corpus_bytes=0, optimizer="adamw", amp=False):
             "one_layer_math_attention_bytes": one_layer_math_attention,
             "loss_block_bytes": loss_block, "estimated_device_bytes": planned,
             "estimated_device_gib": round(planned/1024**3, 3),
-            "estimated_host_bytes": corpus_bytes*64+n*(16 if optimizer=="adamw" else 12)+1024**3,
-            "corpus_host_bytes_rough": corpus_bytes*64,
+            # Streaming segments: host holds row texts + segment metadata only
+            # (no materialized token lists), so corpus multiplier drops 64 -> 8.
+            "estimated_host_bytes": corpus_bytes*8+n*(16 if optimizer=="adamw" else 12)+1024**3,
+            "corpus_host_bytes_rough": corpus_bytes*8,
             "theoretical_receptive_range_tokens": receptive_range(p),
             "configured_max_positions": TARGET_CONTEXT, "actual_stage_length": length,
             "empirical_long_context_quality_verified": False,
@@ -153,7 +156,7 @@ def audit_inputs(args):
     if any(record.get("question_sha256") is not None for manifest in manifests for record in manifest["records"]):
         raise ValueError("Base pretraining requires TEXT manifests in every split")
     input_sizes=[args.train_data.stat().st_size,args.validation_data.stat().st_size]
-    if any(size>args.max_corpus_bytes for size in input_sizes) or sum(input_sizes)*64>getattr(args,"host_memory_budget_gib",16)*1024**3:
+    if any(size>args.max_corpus_bytes for size in input_sizes) or sum(input_sizes)*8>getattr(args,"host_memory_budget_gib",16)*1024**3:
         raise ValueError("Corpus exceeds configured byte/host-memory preflight")
     train, train_bytes = verify_text_file(args.train_data, manifests[0], args.max_corpus_bytes)
     held, held_bytes = verify_text_file(args.validation_data, manifests[1], args.max_corpus_bytes)
@@ -295,18 +298,21 @@ def run_training(args, profile, audited, estimate, parent=None):
         if hashlib.sha256(tokenizer_bytes).hexdigest()!=parent["manifest"]["payload_sha256"]["tokenizer.json"]:
             raise ValueError("Parent tokenizer changed after checksum verification")
         tokenizer=Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
-        old_segments=token_segments(train_rows,tokenizer,parent["manifest"]["stage_length_cap"])
-        random.Random(args.seed).shuffle(old_segments)
-        resume.verify_parent_events(parent,old_segments)
+        old_index=index_segments(train_rows,tokenizer,parent["manifest"]["stage_length_cap"])
+        old_ordered=[old_index[i] for i in shuffled_order(len(old_index),args.seed)]
+        resume.verify_parent_events(parent,old_ordered)
         cursor=parent["requested_cursor"]
         prior_optimizer_steps=parent["manifest"]["cumulative_successful_steps"]
-    train = token_segments(train_rows, tokenizer, args.max_length)
-    held = token_segments(validation_rows, tokenizer, args.max_length)
+    train_index = index_segments(train_rows, tokenizer, args.max_length)
+    held_chosen, held_total = first_segments_with_count(
+        validation_rows, tokenizer, args.max_length, args.validation_max_segments)
     # One bounded session consumes an explicit remaining slice of a
     # deterministic stage order. Next-stage repetition must be explicit.
-    if cursor+args.max_steps > len(train):
+    # Streaming: only segment metadata is materialized; token lists are
+    # re-derived per segment during the loop (bounded host memory).
+    if cursor+args.max_steps > len(train_index):
         raise ValueError("Additional steps exceed remaining verified train segments")
-    random.Random(args.seed).shuffle(train)
+    train_meta = [train_index[i] for i in shuffled_order(len(train_index), args.seed)]
     vocab_size=tokenizer.get_vocab_size()
     if not 256+len(SPECIALS)<=vocab_size<=profile["vocab_size"]:
         raise ValueError("Actual tokenizer size violates profile resource bound")
@@ -374,7 +380,9 @@ def run_training(args, profile, audited, estimate, parent=None):
             "training_phase":"base_pretraining","chat_template":None})
         model.train()
         with log_path.open("x",encoding="utf-8") as stream:
-            for step, (rid,start,end,segment) in enumerate(train[cursor:cursor+args.max_steps],cursor+1):
+            streamer = SegmentStreamer(train_rows, tokenizer)
+            for step, (rid,start,end,segment) in enumerate(
+                    streamer.iter_tokens(train_meta[cursor:cursor+args.max_steps]),cursor+1):
                 ids = torch.tensor([segment],dtype=torch.long,device=args.device)
                 optimizer.zero_grad(set_to_none=True)
                 with torch.autocast(device_type=args.device,dtype=torch.float16,enabled=args.amp):
@@ -400,7 +408,7 @@ def run_training(args, profile, audited, estimate, parent=None):
                 print(f"step {step}: loss={loss.item():.6f}; supervised_tokens={end-start-1}",flush=True)
         model.eval()
         val_sum, val_tokens = 0.0, 0
-        chosen = held[:args.validation_max_segments]
+        chosen = held_chosen
         with torch.no_grad():
             for _,start,end,segment in chosen:
                 ids=torch.tensor([segment],dtype=torch.long,device=args.device)
@@ -410,7 +418,7 @@ def run_training(args, profile, audited, estimate, parent=None):
                 val_sum += value*(end-start-1)
                 val_tokens += end-start-1
         write_json_new(output/"validation.json",{"mean_next_token_loss":val_sum/val_tokens,
-            "segments_used":len(chosen),"segments_available":len(held),"supervised_tokens":val_tokens,
+            "segments_used":len(chosen),"segments_available":held_total,"supervised_tokens":val_tokens,
             "max_observed_segment_tokens":max(end-start for _,start,end,_ in chosen),
             "test_data_read":False,"learning_verified":False})
         state = {name:t.detach().cpu().contiguous() for name,t in model.state_dict().items()}
@@ -444,7 +452,7 @@ def run_training(args, profile, audited, estimate, parent=None):
         write_json_new(output/"completed-run.json",run)
         # This final checksummed checkpoint contract enables later sessions.
         write_json_new(output/resume.MANIFEST,resume.completion_manifest(
-            output,args.max_length,cursor,cursor+args.max_steps,len(train),
+            output,args.max_length,cursor,cursor+args.max_steps,len(train_index),
             None if parent is None else parent["manifest_sha256"],prior_optimizer_steps+args.max_steps))
         print("RESUME_MANIFEST_SHA256="+ledger.sha_file(output/resume.MANIFEST),flush=True)
     except BaseException:
@@ -464,7 +472,7 @@ def main(argv=None):
     parser.add_argument("--max-length",type=int,default=512)
     parser.add_argument("--memory-budget-gib",type=float,default=16.0)
     parser.add_argument("--host-memory-budget-gib",type=float,default=16.0)
-    parser.add_argument("--max-corpus-bytes",type=int,default=64*1024**2)
+    parser.add_argument("--max-corpus-bytes",type=int,default=512*1024**2)
     for field in ("train-data","train-manifest","validation-data","validation-manifest","test-manifest"):
         parser.add_argument("--"+field,type=Path)
     parser.add_argument("--resume-from",type=Path)
