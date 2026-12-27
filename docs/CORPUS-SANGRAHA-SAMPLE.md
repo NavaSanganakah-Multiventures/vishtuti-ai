@@ -93,6 +93,28 @@ Part33 generation test ने दिखाया कि bottleneck data scale �
 - स्थिति: **prepared_not_trained** — v2 नई lineage है; v1 candidate
   से resume नहीं होगा (tokenizer/corpus अलग)।
 
+## Corpus v3 — expanded sample (2026-12-27)
+
+Streaming trainer (PR #27) के बाद caps बढ़ाए गए
+(source ≤512 MiB, split ≤256 MiB; host multiplier 64→8)। उसी तीन
+shards से reservoir sampling (seed 42, प्रति shard 80,000 rows)
+के साथ बड़ा sample:
+
+- प्रति भाषा **13,000 docs** (कुल **39,000**): hin 27,236,526 chars,
+  san 49,889,038 chars, eng 33,189,720 chars (~110M अक्षर, 233 MB JSONL)
+- Splits: train **31,242** (196,327,877 bytes),
+  validation 3942, test 3816 (audit-only)
+- Source SHA-256:
+  `35aef965b02231829876b1a03a20f165135285c3cfdf8cb49032918337e63ad6`
+- Corpus ZIP SHA-256:
+  `17658533649b50799895e526c83675b8c684e8ff59c7f1aa01495e020e397277`
+- Bundle SHA-256:
+  `6f77591dfbba3d8872c87fb297e7a125f0fd527a829e3ce4fd95bfcc658ba374`
+- Dataset: `nasven/vishtuti-scratch-corpus-v3` version 1 **ready**
+  (private; server manifests से bundle पुनः verify — match ✅)
+- स्थिति: **prepared_not_trained** — v3 नई lineage है (नया tokenizer
+  इसी corpus के train split से बनेगा); v2 candidate से resume नहीं होगा।
+
 ## उसके बाद (अलग approval के साथ)
 
 Training submit अलग explicit confirmation से ही होगा
