@@ -124,3 +124,19 @@ output में सूक्ष्म सुधार है, पर **generati
 Candidate `not promoted` रहेगा। अगला चरण curriculum का 1024
 stage है; generation usable होने के लिए और tokens (1024 epoch
 तथा संभवतः बड़ा corpus) लगेंगे।
+
+## Corpus-v3 Part17 पर परीक्षण (2026-12-28)
+
+Kernel `nasven/vishtuti-gen-test` v7 (Part17 candidate, 8500 steps):
+
+- Greedy generation सभी prompts पर repetition-loop
+  (`के के के...`, `की की की...`, `the the the...`) — Part9 जैसा
+  ही pattern, कोई मापने योग्य सुधार नहीं।
+- Sampled hi-policy: `हमेशावास्रिक्यात्पा हुधासादिहें` — शब्द-जैसे
+  टुकड़े पर अर्थहीन; अर्थ-निरंतरता नहीं बनती।
+- Fertility अपरिवर्तित: Hindi 1.48, Sanskrit 1.61, English 4.31।
+
+Validation 7.59 → 4.00 (Parts 1–17) घटा है (हाल के parts में
+~0.03–0.04/part), पर ~3.7M supervised tokens पर भी generation
+usable नहीं है। निष्कर्ष अपरिवर्तित: bottleneck data scale है;
+candidate `not promoted` ही रहेगा, production `v2.1-pure` है।
