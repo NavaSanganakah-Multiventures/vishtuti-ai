@@ -156,3 +156,18 @@ Validation 7.59 → 4.00 (Parts 1–17) घटा है (हाल के parts
 ~0.03–0.04/part), पर ~3.7M supervised tokens पर भी generation
 usable नहीं है। निष्कर्ष अपरिवर्तित: bottleneck data scale है;
 candidate `not promoted` ही रहेगा, production `v2.1-pure` है।
+
+## Corpus-v3 Part33 पर परीक्षण (2026-12-28)
+
+Kernel `nasven/vishtuti-gen-test` v9 (Part33 candidate, 16500 steps):
+
+- Greedy generation सभी prompts पर repetition-loop
+  (`के के...`, `की की...`, `the the...`) — Part25 जैसा ही pattern,
+  16,500 steps के बावजूद कोई मापने योग्य सुधार नहीं।
+- Sampled hi-policy: `हमेशार्पात्य के रा देशों के किए जा जा...` —
+  Devanagari टुकड़े विविध हुए, अर्थहीन।
+- Fertility अपरिवर्तित: Hindi 1.48, Sanskrit 1.61, English 4.31।
+
+Validation 7.59 → 3.78 (Parts 1–33) घटा है (~7.6M supervised tokens),
+पर **generation अभी usable नहीं** — bottleneck data scale/tokenizer
+fertility है, pipeline नहीं। Candidate `not promoted` ही रहेगा।
