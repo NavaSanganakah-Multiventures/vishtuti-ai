@@ -91,6 +91,22 @@ Kernel `nasven/vishtuti-gen-test` v6 (Part9 candidate, 4500 steps):
 का एक-दो orders-of-magnitude ज़्यादा होना आवश्यक है। Training
 curriculum के अनुसार जारी है; candidate `not promoted` ही रहेगा।
 
+## Corpus-v3 Part25 पर परीक्षण (2026-12-28)
+
+Kernel `nasven/vishtuti-gen-test` v8 (Part25 candidate, 12500 steps):
+
+- Greedy generation सभी prompts पर repetition-loop
+  (`के के...`, `की की...`, `the the...`) — Part17 जैसा ही pattern,
+  कोई मापने योग्य सुधार नहीं (8000 steps ज़्यादा होने के बावजूद)।
+- Sampled hi-policy: `हमेशार सुलाधा विकियिभार्थित्त्त्रेद्यानादे...` —
+  Devanagari अक्षर-क्रम विविध हुआ, अर्थहीन।
+- Fertility अपरिवर्तित: Hindi 1.48, Sanskrit 1.61, English 4.31।
+
+Validation 7.59 → 3.87 (Parts 1–25) घटा है (~4.7M supervised
+tokens), पर **generation अभी usable नहीं** — bottleneck data
+scale/tokenizer fertility है, pipeline नहीं। Candidate `not promoted`
+ही रहेगा; production `v2.1-pure` ही है।
+
 ## Corpus-v2 Part40 पर पुनः परीक्षण (2026-12-25)
 
 Kernel `nasven/vishtuti-gen-test` v3 (Part40 candidate):
