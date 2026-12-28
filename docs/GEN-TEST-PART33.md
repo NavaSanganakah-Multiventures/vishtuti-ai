@@ -77,6 +77,20 @@ Kernel `nasven/vishtuti-gen-test` v5:
 validation loss 7.41 → 3.275 घटा है पर output गुणवत्ता tokens की
 कमी से सीमित है। Candidate `not promoted` ही रहेगा।
 
+## Corpus-v3 Part9 पर परीक्षण (2026-12-28)
+
+Kernel `nasven/vishtuti-gen-test` v6 (Part9 candidate, 4500 steps):
+
+- Greedy generation सभी prompts पर repetition-loop
+  (`के के के...`, `the the the...`, `,,,,...`) — कोई मापने योग्य
+  सुधार नहीं; sampled Hindi अक्षर-क्रम सही दिशा में, अर्थहीन।
+- Validation 7.59 → 4.26 (Parts 1–9) घटा है, पर ~2M supervised
+  tokens पर 100M base से usable generation की अपेक्षा नहीं बनती।
+
+निष्कर्ष अपरिवर्तित: generation usable होने के लिए corpus tokens
+का एक-दो orders-of-magnitude ज़्यादा होना आवश्यक है। Training
+curriculum के अनुसार जारी है; candidate `not promoted` ही रहेगा।
+
 ## Corpus-v2 Part40 पर पुनः परीक्षण (2026-12-25)
 
 Kernel `nasven/vishtuti-gen-test` v3 (Part40 candidate):
