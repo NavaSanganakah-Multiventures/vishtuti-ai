@@ -1,6 +1,6 @@
 # ============================================================
 # VISHTUTI SCRATCH CANDIDATE - GENERATION QUALITY TEST
-# Corpus-v3 Part17 (512-stage, 8500 steps) checkpoint को load करके
+# Corpus-v3 Part25 (512-stage, 12500 steps) checkpoint को load करके
 # Hindi/Sanskrit/English continuations generate करता है।
 # कोई training नहीं, सिर्फ़ inference। Internet sirf scratch_model.py
 # (pinned commit, hash-verified) लाने के लिए।
