@@ -182,9 +182,9 @@ def to_messages(rec):
                 {"role": "assistant", "content": answers[-1]},
             ]}
         return None
-    q = first(rec, ["question", "Question", "Q", "question_text", "query",
+    q = first(rec, ["question", "Question", "Q", "q", "question_text", "query",
                     "user", "प्रश्न", "सवाल"])
-    a = first(rec, ["answer", "Answer", "A", "answer_text", "response",
+    a = first(rec, ["answer", "Answer", "A", "a", "answer_text", "response",
                     "assistant", "उत्तर", "जवाब"])
     if q and a and len(q) > 3 and len(a) > 3:
         return {"messages": [
