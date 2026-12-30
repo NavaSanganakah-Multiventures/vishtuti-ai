@@ -60,16 +60,41 @@ def r2_client():
     return client, bucket
 
 
+def _err_code(exc):
+    resp = getattr(exc, "response", None) or {}
+    return str(resp.get("Error", {}).get("Code", type(exc).__name__))
+
+
 def download_first(client, bucket, keys):
-    tried = []
+    errors = []
     for key in keys:
-        tried.append(key)
         try:
             body = client.get_object(Bucket=bucket, Key=key)["Body"].read()
-            return key, body
-        except Exception:
-            continue
-    return None, None
+            return key, body, errors
+        except Exception as exc:
+            errors.append(f"{key} -> {_err_code(exc)}")
+    return None, None, errors
+
+
+def discover_keys(client, bucket, want):
+    """List likely R2 prefixes for a renamed Vidur jsonl (fail-open list)."""
+    found, errors = [], []
+    for prefix in ["datasets_v1/", "datasets/", "vidur-niti-qa/", "vidur-niti-sft/"]:
+        try:
+            paginator = client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=bucket, Prefix=prefix, MaxKeys=100):
+                for obj in page.get("Contents") or []:
+                    key = obj["Key"]
+                    low = key.lower()
+                    if not low.endswith(".jsonl"):
+                        continue
+                    if want == "sft" and "sft" in low:
+                        found.append(key)
+                    elif want == "auto" and "auto" in low:
+                        found.append(key)
+        except Exception as exc:
+            errors.append(f"list {prefix} -> {_err_code(exc)}")
+    return sorted(set(found)), errors
 
 
 def load_records(raw):
@@ -160,10 +185,28 @@ def main():
     args = ap.parse_args()
 
     client, bucket = r2_client()
-    sft_key, sft_raw = download_first(client, bucket, SFT_KEYS)
+    sft_key, sft_raw, sft_errors = download_first(client, bucket, SFT_KEYS)
     if sft_raw is None:
-        raise SystemExit(f"SFT file not found in R2 bucket; tried: {SFT_KEYS}")
-    auto_key, auto_raw = download_first(client, bucket, AUTO_QA_KEYS)
+        discovered, list_errors = discover_keys(client, bucket, "sft")
+        print(f"SFT direct-get failed: {sft_errors}; list errors: {list_errors}; "
+              f"discovered: {discovered}", flush=True)
+        fresh = [k for k in discovered if k not in SFT_KEYS]
+        if fresh:
+            sft_key, sft_raw, more = download_first(client, bucket, fresh)
+            sft_errors += more
+    if sft_raw is None:
+        raise SystemExit(
+            "SFT file not found in R2 bucket; tried: "
+            + "; ".join(sft_errors + [f"discovered={discovered}"])
+        )
+    auto_key, auto_raw, auto_errors = download_first(client, bucket, AUTO_QA_KEYS)
+    if auto_raw is None:
+        discovered_auto, auto_list_errors = discover_keys(client, bucket, "auto")
+        print(f"auto-QA direct-get failed: {auto_errors}; list errors: "
+              f"{auto_list_errors}; discovered: {discovered_auto}", flush=True)
+        fresh_auto = [k for k in discovered_auto if k not in AUTO_QA_KEYS]
+        if fresh_auto:
+            auto_key, auto_raw, _more = download_first(client, bucket, fresh_auto)
 
     items = []
     seen = set()
