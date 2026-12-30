@@ -157,7 +157,7 @@ def main():
     learning_rate = 2e-4 if is_big else LEARNING_RATE
     train_bs = 1 if is_big else 4
     grad_accum = 16 if is_big else 4
-    max_len = 512 if is_big else MAX_LEN
+    max_len = 256 if is_big else MAX_LEN
     log(f"quantize_4bit={quantize} lr={learning_rate} bs={train_bs}x{grad_accum}")
 
     tokenizer = AutoTokenizer.from_pretrained(base_model)
@@ -243,8 +243,8 @@ def main():
     )
     model = get_peft_model(model, lora_cfg)
     model.print_trainable_parameters()
-    model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
+    log(f"cuda_allocated_after_peft_gb={torch.cuda.memory_allocated() / 2**30:.2f}")
 
     pad_id = tokenizer.pad_token_id
 
@@ -295,6 +295,9 @@ def main():
         eval_dataset=eval_ds,
         data_collator=Collator(),
     )
+    log(f"grad_ckpt_model={getattr(model, 'is_gradient_checkpointing', None)} "
+        f"args={args.gradient_checkpointing} "
+        f"cuda_allocated_gb={torch.cuda.memory_allocated() / 2**30:.2f}")
     result = trainer.train()
     eval_metrics = {}
     if eval_ds is not None and len(eval_ds) > 0:
