@@ -191,6 +191,22 @@ def to_messages(rec):
             {"role": "user", "content": q},
             {"role": "assistant", "content": a},
         ]}
+    ins = first(rec, ["instruction", "prompt"])
+    inp = first(rec, ["input"])
+    out = first(rec, ["output", "text", "content"])
+    if ins and out:
+        # Passage-summary tasks (long instruction + ~500-char truncated
+        # output) are not chat QA; skip them (v6.1 precedent in this repo).
+        if ins.startswith("Is ansh ka saaransh") or (
+            len(out) >= 490 and len(ins) >= 100
+        ):
+            return None
+        ques = (ins + ("\n" + inp if inp else "")).strip()
+        if len(ques) > 3 and len(out) > 3:
+            return {"messages": [
+                {"role": "user", "content": ques},
+                {"role": "assistant", "content": out},
+            ]}
     return None
 
 
@@ -258,6 +274,15 @@ def main():
             f"first_keys={sorted(records[0].keys()) if records else None}",
             flush=True,
         )
+        if records and "instruction" in records[0]:
+            r0 = records[0]
+            print(
+                f"{label} alpaca_lens instruction="
+                f"{len(str(r0.get('instruction', '')))} input="
+                f"{len(str(r0.get('input', '')))} output="
+                f"{len(str(r0.get('output', '')))}",
+                flush=True,
+            )
         usable = 0
         for rec in records:
             item = to_messages(rec)
