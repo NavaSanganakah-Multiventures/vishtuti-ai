@@ -106,7 +106,11 @@ def main():
     ensure_deps()
     import torch
     from datasets import Dataset
-    from peft import LoraConfig, get_peft_model
+    from peft import (
+        LoraConfig,
+        get_peft_model,
+        prepare_model_for_kbit_training,
+    )
     from transformers import (
         AutoModelForCausalLM,
         AutoTokenizer,
@@ -128,6 +132,11 @@ def main():
         )
     log(f"base={base_model} train={len(train_items)} eval={len(eval_items)} "
         f"dataset_sha256={actual_sha[:16]}...")
+    quantize = bool(payload.get("quantize_4bit"))
+    learning_rate = 2e-4 if quantize else LEARNING_RATE
+    train_bs = 2 if quantize else 4
+    grad_accum = 8 if quantize else 4
+    log(f"quantize_4bit={quantize} lr={learning_rate} bs={train_bs}x{grad_accum}")
 
     tokenizer = AutoTokenizer.from_pretrained(base_model)
     if tokenizer.pad_token is None:
@@ -166,9 +175,24 @@ def main():
     cap = torch.cuda.get_device_capability(0)
     dtype = torch.bfloat16 if cap[0] >= 8 else torch.float16
     log(f"gpu={torch.cuda.get_device_name(0)} capability={cap} dtype={dtype}")
-    model = AutoModelForCausalLM.from_pretrained(
-        base_model, torch_dtype=dtype, attn_implementation="sdpa"
-    )
+    if quantize:
+        from transformers import BitsAndBytesConfig
+
+        qconfig = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=dtype,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            base_model, quantization_config=qconfig,
+            attn_implementation="sdpa",
+        )
+        model = prepare_model_for_kbit_training(model)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            base_model, torch_dtype=dtype, attn_implementation="sdpa"
+        )
     model.config.use_cache = False
     lora_cfg = LoraConfig(
         r=16,
@@ -207,10 +231,10 @@ def main():
     work = os.getcwd()
     args = TrainingArguments(
         output_dir=os.path.join(work, "qwen-trainer-out"),
-        per_device_train_batch_size=4,
-        gradient_accumulation_steps=4,
+        per_device_train_batch_size=train_bs,
+        gradient_accumulation_steps=grad_accum,
         num_train_epochs=EPOCHS,
-        learning_rate=LEARNING_RATE,
+        learning_rate=learning_rate,
         lr_scheduler_type="cosine",
         warmup_steps=3,
         logging_steps=5,
@@ -241,7 +265,7 @@ def main():
     log(f"eval_metrics={eval_metrics}")
 
     slug = base_model.split("/")[-1].lower()
-    out_name = f"{slug}-lora-vidur-test1"
+    out_name = f"{slug}-lora-vidur-v2"
     out_dir = os.path.join(work, out_name)
     os.makedirs(out_dir, exist_ok=True)
     model.save_pretrained(out_dir)
@@ -293,7 +317,8 @@ def main():
         "eval_count": len(eval_items),
         "tokenized_skipped": skipped,
         "epochs": EPOCHS,
-        "learning_rate": LEARNING_RATE,
+        "learning_rate": learning_rate,
+        "quantize_4bit": quantize,
         "max_len": MAX_LEN,
         "final_train_loss": final_loss,
         "eval_loss": eval_metrics.get("eval_loss"),

@@ -30,6 +30,11 @@ AUTO_QA_KEYS = [
     "vidur-niti-qa/vidur_niti_auto_qa.jsonl",
     "vidur-niti-qa/auto_qa.jsonl",
 ]
+QA_PAIRS_KEYS = [
+    "vidur-niti-qa/qa_pairs.json",
+    "datasets/qa_pairs.json",
+    "datasets_v1/qa_pairs.json",
+]
 PLACEHOLDER = "__EMBEDDED_PAYLOAD_B64__"
 
 
@@ -236,10 +241,14 @@ def main():
         if fresh_auto:
             auto_key, auto_raw, _more = download_first(endpoint, bucket, fresh_auto)
 
+    qa_key, qa_raw, qa_errors = download_first(endpoint, bucket, QA_PAIRS_KEYS)
+    if qa_raw is None:
+        print(f"qa_pairs not available (continuing without): {qa_errors}", flush=True)
+
     items = []
     seen = set()
     stats = {}
-    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw)):
+    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw), ("qa_pairs", qa_raw)):
         if raw is None:
             stats[label] = {"records": 0, "usable": 0, "key": None}
             continue
@@ -258,7 +267,7 @@ def main():
         stats[label] = {
             "records": len(records),
             "usable": usable,
-            "key": sft_key if label == "sft" else auto_key,
+            "key": {"sft": sft_key, "auto_qa": auto_key, "qa_pairs": qa_key}[label],
         }
     if not items:
         raise SystemExit("no usable chat examples after conversion")
@@ -279,6 +288,7 @@ def main():
     payload = {
         "schema": "vishtuti-qwen-sft-payload-v1",
         "base_model": args.base_model,
+        "quantize_4bit": "4B" in args.base_model.split("/")[-1],
         "dataset_sha256": dataset_sha,
         "train": train_items,
         "eval": eval_items,
@@ -325,6 +335,7 @@ def main():
         "schema": "vishtuti-qwen-prepare-report-v1",
         "kernel_ref": kernel_ref,
         "base_model": args.base_model,
+        "quantize_4bit": "4B" in args.base_model.split("/")[-1],
         "dataset_sha256": dataset_sha,
         "sources": stats,
         "train_count": len(train_items),
