@@ -67,7 +67,7 @@ def chat_ids(tokenizer, msgs, generation=False):
     return [int(x) for x in ids]
 
 
-def ensure_deps():
+def ensure_deps(quantize=False):
     # Kaggle image ships torchao 0.10.0; current peft raises ImportError when
     # creating LoRA modules if torchao is present but < 0.16. We do not use
     # torchao quantization, so remove it (ephemeral kernel env only).
@@ -78,6 +78,26 @@ def ensure_deps():
         )
     except Exception:
         pass
+    if quantize:
+        # Kaggle image may lack bitsandbytes (4-bit path needs >=0.46.1).
+        # Install if missing/old; main() falls back to fp16 LoRA if it fails.
+        try:
+            from importlib import metadata as _md
+
+            _v = [
+                int(x) for x in _md.version("bitsandbytes").split(".")[:3]
+                if x.isdigit()
+            ]
+            _ok = tuple(_v) >= (0, 46, 1)
+        except Exception:
+            _ok = False
+        if not _ok:
+            log("installing bitsandbytes>=0.46.1 for Kaggle image ...")
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", "-q",
+                 "bitsandbytes>=0.46.1"],
+                check=False, timeout=600,
+            )
     try:
         import accelerate  # noqa: F401
         import peft  # noqa: F401
@@ -103,7 +123,8 @@ def ensure_deps():
 
 def main():
     started = time.time()
-    ensure_deps()
+    payload = json.loads(gzip.decompress(base64.b64decode(EMBEDDED_PAYLOAD_B64)))
+    ensure_deps(bool(payload.get("quantize_4bit")))
     import torch
     from datasets import Dataset
     from peft import (
@@ -120,8 +141,6 @@ def main():
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU required (set enable_gpu in kernel metadata)")
-
-    payload = json.loads(gzip.decompress(base64.b64decode(EMBEDDED_PAYLOAD_B64)))
     base_model = payload["base_model"]
     train_items = payload["train"]
     eval_items = payload["eval"]
@@ -175,6 +194,20 @@ def main():
     cap = torch.cuda.get_device_capability(0)
     dtype = torch.bfloat16 if cap[0] >= 8 else torch.float16
     log(f"gpu={torch.cuda.get_device_name(0)} capability={cap} dtype={dtype}")
+    if quantize:
+        try:
+            import bitsandbytes  # noqa: F401
+            from importlib import metadata as _md2
+
+            _parts = [
+                int(x) for x in _md2.version("bitsandbytes").split(".")[:3]
+                if x.isdigit()
+            ]
+            if tuple(_parts) < (0, 46, 1):
+                raise ImportError(f"bitsandbytes {_parts} < 0.46.1")
+        except Exception as exc:
+            log(f"bitsandbytes unavailable ({exc}); falling back to fp16 LoRA")
+            quantize = False
     if quantize:
         from transformers import BitsAndBytesConfig
 
