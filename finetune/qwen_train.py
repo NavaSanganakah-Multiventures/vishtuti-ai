@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timezone
 
 EMBEDDED_PAYLOAD_B64 = "__EMBEDDED_PAYLOAD_B64__"
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 MAX_LEN = 1024
 EPOCHS = 3
 LEARNING_RATE = 1e-4
@@ -154,8 +155,9 @@ def main():
     quantize = bool(payload.get("quantize_4bit"))
     is_big = "4B" in base_model.split("/")[-1]
     learning_rate = 2e-4 if is_big else LEARNING_RATE
-    train_bs = 2 if is_big else 4
-    grad_accum = 8 if is_big else 4
+    train_bs = 1 if is_big else 4
+    grad_accum = 16 if is_big else 4
+    max_len = 512 if is_big else MAX_LEN
     log(f"quantize_4bit={quantize} lr={learning_rate} bs={train_bs}x{grad_accum}")
 
     tokenizer = AutoTokenizer.from_pretrained(base_model)
@@ -171,7 +173,7 @@ def main():
         full_ids = chat_ids(tokenizer, msgs)
         if full_ids[-1] != tokenizer.eos_token_id:
             full_ids.append(tokenizer.eos_token_id)
-        if len(full_ids) > MAX_LEN or len(prompt_ids) >= len(full_ids):
+        if len(full_ids) > max_len or len(prompt_ids) >= len(full_ids):
             skipped += 1
             return None
         labels = [-100] * len(prompt_ids) + full_ids[len(prompt_ids):]
@@ -274,6 +276,8 @@ def main():
         logging_steps=5,
         save_strategy="no",
         report_to=[],
+        gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         seed=42,
         data_seed=42,
         bf16=(dtype == torch.bfloat16),
@@ -353,7 +357,7 @@ def main():
         "epochs": EPOCHS,
         "learning_rate": learning_rate,
         "quantize_4bit": quantize,
-        "max_len": MAX_LEN,
+        "max_len": max_len,
         "final_train_loss": final_loss,
         "eval_loss": eval_metrics.get("eval_loss"),
         "global_steps": trainer.state.global_step,
