@@ -1,0 +1,296 @@
+"""Qwen3 LoRA fine-tune kernel (runs on Kaggle GPU).
+
+The Vidur SFT payload (train/eval message lists + sha256) is embedded by
+finetune/prepare_kernel.py at packaging time. Training: single-turn
+system-less chat, prompt tokens masked, loss on the assistant answer + EOS.
+Output: adapter dir + reports, zipped into the Kaggle working output.
+This is a candidate run only; nothing is published or promoted here.
+"""
+
+import base64
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+EMBEDDED_PAYLOAD_B64 = "__EMBEDDED_PAYLOAD_B64__"
+MAX_LEN = 1024
+EPOCHS = 3
+LEARNING_RATE = 1e-4
+
+
+def utcnow():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(*args):
+    print(*args, flush=True)
+
+
+def canonical_sha256(items):
+    lines = "".join(
+        json.dumps(x, ensure_ascii=False, sort_keys=True) + "\n" for x in items
+    )
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ensure_deps():
+    try:
+        import accelerate  # noqa: F401
+        import peft  # noqa: F401
+        import transformers
+
+        def vtup(v):
+            parts = []
+            for tok in v.split(".")[:3]:
+                digits = "".join(c for c in tok if c.isdigit())
+                parts.append(int(digits) if digits else 0)
+            return tuple(parts)
+
+        if vtup(transformers.__version__) >= (4, 51, 0):
+            return
+    except ImportError:
+        pass
+    log("installing transformers/peft/accelerate for Kaggle image ...")
+    subprocess.check_call(
+        [sys.executable, "-m", "pip", "install", "-q",
+         "transformers>=4.51", "peft", "accelerate"]
+    )
+
+
+def main():
+    started = time.time()
+    ensure_deps()
+    import torch
+    from datasets import Dataset
+    from peft import LoraConfig, get_peft_model
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoTokenizer,
+        Trainer,
+        TrainingArguments,
+    )
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA GPU required (set enable_gpu in kernel metadata)")
+
+    payload = json.loads(gzip.decompress(base64.b64decode(EMBEDDED_PAYLOAD_B64)))
+    base_model = payload["base_model"]
+    train_items = payload["train"]
+    eval_items = payload["eval"]
+    actual_sha = canonical_sha256(train_items + eval_items)
+    if actual_sha != payload["dataset_sha256"]:
+        raise RuntimeError(
+            f"embedded dataset sha mismatch: {actual_sha} != {payload['dataset_sha256']}"
+        )
+    log(f"base={base_model} train={len(train_items)} eval={len(eval_items)} "
+        f"dataset_sha256={actual_sha[:16]}...")
+
+    tokenizer = AutoTokenizer.from_pretrained(base_model)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    skipped = 0
+
+    def encode(item):
+        nonlocal skipped
+        msgs = item["messages"]
+        prompt_ids = tokenizer.apply_chat_template(
+            msgs[:1], tokenize=True, add_generation_prompt=True
+        )
+        full_ids = list(
+            tokenizer.apply_chat_template(msgs, tokenize=True)
+        )
+        if full_ids[-1] != tokenizer.eos_token_id:
+            full_ids.append(tokenizer.eos_token_id)
+        if len(full_ids) > MAX_LEN or len(prompt_ids) >= len(full_ids):
+            skipped += 1
+            return None
+        labels = [-100] * len(prompt_ids) + full_ids[len(prompt_ids):]
+        return {
+            "input_ids": full_ids,
+            "labels": labels,
+            "attention_mask": [1] * len(full_ids),
+        }
+
+    def to_ds(items):
+        rows = [r for r in (encode(x) for x in items) if r is not None]
+        return Dataset.from_list(rows) if rows else None
+
+    train_ds = to_ds(train_items)
+    eval_ds = to_ds(eval_items)
+    if train_ds is None or len(train_ds) == 0:
+        raise RuntimeError("no usable training rows after tokenization")
+    log(f"tokenized train={len(train_ds)} eval={len(eval_ds) if eval_ds else 0} "
+        f"skipped={skipped}")
+
+    cap = torch.cuda.get_device_capability(0)
+    dtype = torch.bfloat16 if cap[0] >= 8 else torch.float16
+    log(f"gpu={torch.cuda.get_device_name(0)} capability={cap} dtype={dtype}")
+    model = AutoModelForCausalLM.from_pretrained(
+        base_model, torch_dtype=dtype, attn_implementation="sdpa"
+    )
+    model.config.use_cache = False
+    lora_cfg = LoraConfig(
+        r=16,
+        lora_alpha=32,
+        lora_dropout=0.05,
+        bias="none",
+        task_type="CAUSAL_LM",
+        target_modules=[
+            "q_proj", "k_proj", "v_proj", "o_proj",
+            "gate_proj", "up_proj", "down_proj",
+        ],
+    )
+    model = get_peft_model(model, lora_cfg)
+    model.print_trainable_parameters()
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
+
+    pad_id = tokenizer.pad_token_id
+
+    class Collator:
+        def __call__(self, feats):
+            maxlen = max(len(f["input_ids"]) for f in feats)
+            input_ids, labels, attn = [], [], []
+            for f in feats:
+                n = len(f["input_ids"])
+                p = maxlen - n
+                input_ids.append(list(f["input_ids"]) + [pad_id] * p)
+                labels.append(list(f["labels"]) + [-100] * p)
+                attn.append(list(f["attention_mask"]) + [0] * p)
+            return {
+                "input_ids": torch.tensor(input_ids, dtype=torch.long),
+                "labels": torch.tensor(labels, dtype=torch.long),
+                "attention_mask": torch.tensor(attn, dtype=torch.long),
+            }
+
+    work = os.getcwd()
+    args = TrainingArguments(
+        output_dir=os.path.join(work, "qwen-trainer-out"),
+        per_device_train_batch_size=4,
+        gradient_accumulation_steps=4,
+        num_train_epochs=EPOCHS,
+        learning_rate=LEARNING_RATE,
+        lr_scheduler_type="cosine",
+        warmup_steps=3,
+        logging_steps=5,
+        save_strategy="no",
+        report_to=[],
+        seed=42,
+        data_seed=42,
+        bf16=(dtype == torch.bfloat16),
+        fp16=(dtype == torch.float16),
+        optim="adamw_torch",
+        weight_decay=0.0,
+        max_grad_norm=1.0,
+        dataloader_num_workers=2,
+        remove_unused_columns=False,
+    )
+    trainer = Trainer(
+        model=model,
+        args=args,
+        train_dataset=train_ds,
+        eval_dataset=eval_ds,
+        data_collator=Collator(),
+    )
+    result = trainer.train()
+    eval_metrics = {}
+    if eval_ds is not None and len(eval_ds) > 0:
+        eval_metrics = trainer.evaluate()
+    log(f"train_result={result.metrics}")
+    log(f"eval_metrics={eval_metrics}")
+
+    slug = base_model.split("/")[-1].lower()
+    out_name = f"{slug}-lora-vidur-test1"
+    out_dir = os.path.join(work, out_name)
+    os.makedirs(out_dir, exist_ok=True)
+    model.save_pretrained(out_dir)
+    tokenizer.save_pretrained(out_dir)
+
+    # Smoke generation (diagnostic only, not a release gate).
+    prompts = [
+        "नमस्ते, आप कौन हैं?",
+        "कर्मयोग क्या है? संक्षेप में बताइए।",
+        "विदुर कौन थे?",
+        "धर्म का अर्थ क्या है?",
+    ]
+    smoke = []
+    model.eval()
+    for prompt in prompts:
+        enc = tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}],
+            tokenize=True,
+            add_generation_prompt=True,
+            return_tensors="pt",
+        )
+        input_ids = enc["input_ids"] if hasattr(enc, "get") else enc
+        if isinstance(input_ids, list):
+            input_ids = torch.tensor(input_ids)
+        input_ids = input_ids.to("cuda")
+        with torch.no_grad():
+            gen = model.generate(
+                input_ids=input_ids,
+                max_new_tokens=96,
+                do_sample=False,
+                pad_token_id=pad_id,
+            )
+        answer = tokenizer.decode(
+            gen[0][input_ids.shape[-1]:], skip_special_tokens=True
+        )
+        smoke.append({"prompt": prompt, "answer": answer})
+
+    final_loss = None
+    for entry in reversed(trainer.state.log_history):
+        if "loss" in entry:
+            final_loss = entry["loss"]
+            break
+
+    meta = {
+        "schema": "vishtuti-qwen-lora-run-v1",
+        "base_model": base_model,
+        "dataset_sha256": actual_sha,
+        "train_count": len(train_items),
+        "eval_count": len(eval_items),
+        "tokenized_skipped": skipped,
+        "epochs": EPOCHS,
+        "learning_rate": LEARNING_RATE,
+        "max_len": MAX_LEN,
+        "final_train_loss": final_loss,
+        "eval_loss": eval_metrics.get("eval_loss"),
+        "global_steps": trainer.state.global_step,
+        "ended_at": utcnow(),
+        "elapsed_seconds": round(time.time() - started, 1),
+        "production_approved": False,
+        "status": "candidate_not_promoted",
+    }
+    with open(os.path.join(out_dir, "training_metadata.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2, sort_keys=True)
+    with open(os.path.join(out_dir, "eval_report.json"), "w", encoding="utf-8") as f:
+        json.dump(
+            {"eval_metrics": eval_metrics, "smoke_answers": smoke},
+            f, ensure_ascii=False, indent=2, sort_keys=True,
+        )
+
+    zip_base = os.path.join(work, out_name)
+    zip_path = shutil.make_archive(zip_base, "zip", root_dir=work, base_dir=out_name)
+    log(f"OUTPUT_ZIP {zip_path} sha256={sha256_file(zip_path)} "
+        f"size={os.path.getsize(zip_path)}")
+    log(f"METADATA {json.dumps(meta, ensure_ascii=False, sort_keys=True)}")
+
+
+if __name__ == "__main__":
+    main()
