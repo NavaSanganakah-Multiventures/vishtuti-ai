@@ -34,7 +34,7 @@ on:
       quantize_mode:
         description: "4-bit quantization: auto (on for 4B), on, or off (fp16 LoRA)"
         type: choice
-        options: [auto, off, on]
+        options: ["auto", "off", "on"]
         default: auto
         required: true
 permissions:
