@@ -1,10 +1,11 @@
 """Prepare the Qwen fine-tune Kaggle kernel package (runs in GitHub Actions).
 
-Downloads the Vidur SFT + auto-QA JSONL files from private R2 (credentials
-only via environment), converts records to single-turn chat messages
-(question -> user, answer -> assistant; the `think` field is dropped for a
-launch chatbot), deduplicates, splits a deterministic held-out eval set,
-embeds the result (gzip+base64) into the kernel script template, and writes
+Downloads the Vidur SFT + auto-QA JSONL files from private R2 via the AWS CLI
+(the pattern proven by tools/checkpoint_store.py; credentials only via
+environment), converts records to single-turn chat messages (question ->
+user, answer -> assistant; the `think` field is dropped for a launch
+chatbot), deduplicates, splits a deterministic held-out eval set, embeds
+the result (gzip+base64) into the kernel script template, and writes
 kernel metadata. Prints counts only; training text is never logged.
 """
 
@@ -14,7 +15,10 @@ import gzip
 import hashlib
 import json
 import os
+import re
+import subprocess
 import sys
+import tempfile
 
 SFT_KEYS = [
     "datasets_v1/01_vidur_niti_sft.jsonl",
@@ -33,12 +37,10 @@ def env(name, default=""):
     return os.environ.get(name, default)
 
 
-def r2_client():
-    import boto3
-
-    account = env("R2_ACCOUNT_ID")
-    bucket = env("R2_MODEL_BUCKET") or env("R2_BUCKET")
-    key_id = env("AWS_ACCESS_KEY_ID") or env("R2_ACCESS_KEY_ID") or env("R2_ACCESS_KEY")
+def r2_endpoint_bucket():
+    account = env("R2_ACCOUNT_ID").strip()
+    bucket = (env("R2_MODEL_BUCKET") or env("R2_BUCKET")).strip()
+    access = env("AWS_ACCESS_KEY_ID") or env("R2_ACCESS_KEY_ID") or env("R2_ACCESS_KEY")
     secret = (
         env("AWS_SECRET_ACCESS_KEY")
         or env("R2_SECRET_ACCESS_KEY")
@@ -46,54 +48,80 @@ def r2_client():
     )
     missing = [n for n, v in [
         ("R2_ACCOUNT_ID", account), ("R2 bucket env", bucket),
-        ("R2 access key env", key_id), ("R2 secret env", secret),
+        ("R2 access key env", access), ("R2 secret env", secret),
     ] if not v]
     if missing:
         raise SystemExit(f"missing R2 environment: {', '.join(missing)}")
-    client = boto3.client(
-        "s3",
-        endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
-        aws_access_key_id=key_id,
-        aws_secret_access_key=secret,
-        region_name="auto",
+    if not re.fullmatch(r"[a-f0-9]{32}", account):
+        raise SystemExit("R2_ACCOUNT_ID is not a 32-hex account id")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", bucket):
+        raise SystemExit("R2 bucket name is invalid")
+    endpoint = f"https://{account}.r2.cloudflarestorage.com"
+    return endpoint, bucket
+
+
+def aws_s3api(endpoint, *args):
+    env2 = dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_PAGER="",
+                AWS_DEFAULT_REGION="auto")
+    return subprocess.run(
+        ["aws", "s3api", *args, "--endpoint-url", endpoint,
+         "--output", "json", "--no-cli-pager"],
+        env=env2, capture_output=True, text=True, check=False,
     )
-    return client, bucket
 
 
-def _err_code(exc):
-    resp = getattr(exc, "response", None) or {}
-    return str(resp.get("Error", {}).get("Code", type(exc).__name__))
-
-
-def download_first(client, bucket, keys):
+def download_first(endpoint, bucket, keys):
     errors = []
     for key in keys:
+        tmp = None
         try:
-            body = client.get_object(Bucket=bucket, Key=key)["Body"].read()
-            return key, body, errors
-        except Exception as exc:
-            errors.append(f"{key} -> {_err_code(exc)}")
+            with tempfile.NamedTemporaryFile(delete=False) as fh:
+                tmp = fh.name
+            result = aws_s3api(
+                endpoint, "get-object", "--bucket", bucket,
+                "--key", key, tmp,
+            )
+            if result.returncode == 0 and os.path.exists(tmp):
+                with open(tmp, "rb") as f:
+                    return key, f.read(), errors
+            tail = (result.stderr or "").strip().splitlines()
+            errors.append(f"{key} -> rc{result.returncode} {tail[-1][:160] if tail else ''}")
+        except Exception as exc:  # keep trying other candidate keys
+            errors.append(f"{key} -> {type(exc).__name__}")
+        finally:
+            if tmp and os.path.exists(tmp):
+                os.unlink(tmp)
     return None, None, errors
 
 
-def discover_keys(client, bucket, want):
-    """List likely R2 prefixes for a renamed Vidur jsonl (fail-open list)."""
+def discover_keys(endpoint, bucket, want):
+    """List likely R2 prefixes for a renamed Vidur jsonl (best effort)."""
     found, errors = [], []
     for prefix in ["datasets_v1/", "datasets/", "vidur-niti-qa/", "vidur-niti-sft/"]:
+        result = aws_s3api(
+            endpoint, "list-objects-v2", "--bucket", bucket,
+            "--prefix", prefix, "--max-keys", "100",
+        )
+        if result.returncode != 0:
+            tail = (result.stderr or "").strip().splitlines()
+            errors.append(
+                f"list {prefix} -> rc{result.returncode} "
+                f"{tail[-1][:160] if tail else ''}"
+            )
+            continue
         try:
-            paginator = client.get_paginator("list_objects_v2")
-            for page in paginator.paginate(Bucket=bucket, Prefix=prefix, MaxKeys=100):
-                for obj in page.get("Contents") or []:
-                    key = obj["Key"]
-                    low = key.lower()
-                    if not low.endswith(".jsonl"):
-                        continue
-                    if want == "sft" and "sft" in low:
-                        found.append(key)
-                    elif want == "auto" and "auto" in low:
-                        found.append(key)
-        except Exception as exc:
-            errors.append(f"list {prefix} -> {_err_code(exc)}")
+            page = json.loads(result.stdout or "{}")
+        except json.JSONDecodeError:
+            continue
+        for obj in page.get("Contents") or []:
+            key = obj.get("Key", "")
+            low = key.lower()
+            if not low.endswith(".jsonl"):
+                continue
+            if want == "sft" and "sft" in low:
+                found.append(key)
+            elif want == "auto" and "auto" in low:
+                found.append(key)
     return sorted(set(found)), errors
 
 
@@ -184,29 +212,29 @@ def main():
     )
     args = ap.parse_args()
 
-    client, bucket = r2_client()
-    sft_key, sft_raw, sft_errors = download_first(client, bucket, SFT_KEYS)
+    endpoint, bucket = r2_endpoint_bucket()
+    sft_key, sft_raw, sft_errors = download_first(endpoint, bucket, SFT_KEYS)
     if sft_raw is None:
-        discovered, list_errors = discover_keys(client, bucket, "sft")
+        discovered, list_errors = discover_keys(endpoint, bucket, "sft")
         print(f"SFT direct-get failed: {sft_errors}; list errors: {list_errors}; "
               f"discovered: {discovered}", flush=True)
         fresh = [k for k in discovered if k not in SFT_KEYS]
         if fresh:
-            sft_key, sft_raw, more = download_first(client, bucket, fresh)
+            sft_key, sft_raw, more = download_first(endpoint, bucket, fresh)
             sft_errors += more
     if sft_raw is None:
         raise SystemExit(
             "SFT file not found in R2 bucket; tried: "
             + "; ".join(sft_errors + [f"discovered={discovered}"])
         )
-    auto_key, auto_raw, auto_errors = download_first(client, bucket, AUTO_QA_KEYS)
+    auto_key, auto_raw, auto_errors = download_first(endpoint, bucket, AUTO_QA_KEYS)
     if auto_raw is None:
-        discovered_auto, auto_list_errors = discover_keys(client, bucket, "auto")
+        discovered_auto, auto_list_errors = discover_keys(endpoint, bucket, "auto")
         print(f"auto-QA direct-get failed: {auto_errors}; list errors: "
               f"{auto_list_errors}; discovered: {discovered_auto}", flush=True)
         fresh_auto = [k for k in discovered_auto if k not in AUTO_QA_KEYS]
         if fresh_auto:
-            auto_key, auto_raw, _more = download_first(client, bucket, fresh_auto)
+            auto_key, auto_raw, _more = download_first(endpoint, bucket, fresh_auto)
 
     items = []
     seen = set()
