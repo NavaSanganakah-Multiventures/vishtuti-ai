@@ -5,7 +5,7 @@ on:
       operation:
         description: "Submit a confirmed fine-tune, archive a completed kernel to private R2, or check status"
         type: choice
-        options: [submit, archive, status]
+        options: [submit, archive, status, prepare]
         default: status
         required: true
       confirm_submit:
@@ -48,6 +48,38 @@ jobs:
       - run: |
           echo 'Qwen fine-tune workflow must run on reviewed main; submit/archive require explicit confirmation.' >&2
           exit 1
+  prepare:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'prepare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: kaggle-control
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare dataset package only (no kernel push, no GPU quota)
+        env:
+          KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'nasven' }}
+          BASE_MODEL: ${{ inputs.base_model }}
+          TIMEOUT_SECONDS: ${{ inputs.timeout_seconds }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET || vars.R2_MODEL_BUCKET || secrets.R2_MODEL_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          aws --version
+          python finetune/prepare_kernel.py
+      - name: Retain prepare report only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen-prepare-${{ github.run_id }}
+          path: qwen-reports/prepare-report.json
+          if-no-files-found: ignore
+          retention-days: 30
   submit:
     if: >-
       github.ref == 'refs/heads/main' &&

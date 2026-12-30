@@ -253,6 +253,11 @@ def main():
             stats[label] = {"records": 0, "usable": 0, "key": None}
             continue
         records = load_records(raw)
+        print(
+            f"{label} records={len(records)} "
+            f"first_keys={sorted(records[0].keys()) if records else None}",
+            flush=True,
+        )
         usable = 0
         for rec in records:
             item = to_messages(rec)
