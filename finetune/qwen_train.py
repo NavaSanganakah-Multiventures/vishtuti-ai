@@ -68,6 +68,16 @@ def chat_ids(tokenizer, msgs, generation=False):
 
 
 def ensure_deps():
+    # Kaggle image ships torchao 0.10.0; current peft raises ImportError when
+    # creating LoRA modules if torchao is present but < 0.16. We do not use
+    # torchao quantization, so remove it (ephemeral kernel env only).
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "uninstall", "-y", "-q", "torchao"],
+            capture_output=True, check=False, timeout=120,
+        )
+    except Exception:
+        pass
     try:
         import accelerate  # noqa: F401
         import peft  # noqa: F401
