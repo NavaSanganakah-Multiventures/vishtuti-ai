@@ -47,6 +47,26 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def chat_ids(tokenizer, msgs, generation=False):
+    """Token ids for chat messages across transformers versions.
+
+    Newer transformers return a BatchEncoding dict from
+    apply_chat_template(tokenize=True) by default; older ones return a
+    plain list. Handle both, and always return plain Python ints.
+    """
+    try:
+        out = tokenizer.apply_chat_template(
+            msgs, tokenize=True, add_generation_prompt=generation,
+            return_dict=False,
+        )
+    except TypeError:
+        out = tokenizer.apply_chat_template(
+            msgs, tokenize=True, add_generation_prompt=generation
+        )
+    ids = out["input_ids"] if isinstance(out, dict) else out
+    return [int(x) for x in ids]
+
+
 def ensure_deps():
     try:
         import accelerate  # noqa: F401
@@ -108,12 +128,8 @@ def main():
     def encode(item):
         nonlocal skipped
         msgs = item["messages"]
-        prompt_ids = tokenizer.apply_chat_template(
-            msgs[:1], tokenize=True, add_generation_prompt=True
-        )
-        full_ids = list(
-            tokenizer.apply_chat_template(msgs, tokenize=True)
-        )
+        prompt_ids = chat_ids(tokenizer, msgs[:1], generation=True)
+        full_ids = chat_ids(tokenizer, msgs)
         if full_ids[-1] != tokenizer.eos_token_id:
             full_ids.append(tokenizer.eos_token_id)
         if len(full_ids) > MAX_LEN or len(prompt_ids) >= len(full_ids):
