@@ -225,6 +225,11 @@ def canonical_sha256(items):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-model", default=env("BASE_MODEL", "Qwen/Qwen3-1.7B-Base"))
+    ap.add_argument(
+        "--quantize-mode", choices=["auto", "on", "off"],
+        default=env("QUANTIZE_MODE", "auto"),
+        help="4-bit quantization: auto (on for 4B models), on, or off (fp16/bf16 LoRA)",
+    )
     ap.add_argument("--owner", default=env("KAGGLE_OWNER", "nasven"))
     ap.add_argument("--out-dir", default="kaggle-qwen-package")
     ap.add_argument("--reports-dir", default="qwen-reports")
@@ -232,6 +237,9 @@ def main():
         "--template", default=os.path.join(os.path.dirname(__file__), "qwen_train.py")
     )
     args = ap.parse_args()
+    quantize_resolved = args.quantize_mode == "on" or (
+        args.quantize_mode == "auto" and "4B" in args.base_model.split("/")[-1]
+    )
 
     endpoint, bucket = r2_endpoint_bucket()
     sft_key, sft_raw, sft_errors = download_first(endpoint, bucket, SFT_KEYS)
@@ -318,7 +326,7 @@ def main():
     payload = {
         "schema": "vishtuti-qwen-sft-payload-v1",
         "base_model": args.base_model,
-        "quantize_4bit": "4B" in args.base_model.split("/")[-1],
+        "quantize_4bit": quantize_resolved,
         "dataset_sha256": dataset_sha,
         "train": train_items,
         "eval": eval_items,
@@ -365,7 +373,7 @@ def main():
         "schema": "vishtuti-qwen-prepare-report-v1",
         "kernel_ref": kernel_ref,
         "base_model": args.base_model,
-        "quantize_4bit": "4B" in args.base_model.split("/")[-1],
+        "quantize_4bit": quantize_resolved,
         "dataset_sha256": dataset_sha,
         "sources": stats,
         "train_count": len(train_items),

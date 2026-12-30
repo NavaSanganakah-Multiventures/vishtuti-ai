@@ -152,9 +152,10 @@ def main():
     log(f"base={base_model} train={len(train_items)} eval={len(eval_items)} "
         f"dataset_sha256={actual_sha[:16]}...")
     quantize = bool(payload.get("quantize_4bit"))
-    learning_rate = 2e-4 if quantize else LEARNING_RATE
-    train_bs = 2 if quantize else 4
-    grad_accum = 8 if quantize else 4
+    is_big = "4B" in base_model.split("/")[-1]
+    learning_rate = 2e-4 if is_big else LEARNING_RATE
+    train_bs = 2 if is_big else 4
+    grad_accum = 8 if is_big else 4
     log(f"quantize_4bit={quantize} lr={learning_rate} bs={train_bs}x{grad_accum}")
 
     tokenizer = AutoTokenizer.from_pretrained(base_model)
