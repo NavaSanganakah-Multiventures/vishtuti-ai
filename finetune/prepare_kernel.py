@@ -231,6 +231,11 @@ def main():
         help="4-bit quantization: auto (on for 4B models), on, or off (fp16/bf16 LoRA)",
     )
     ap.add_argument(
+        "--identity-file",
+        default=env("IDENTITY_FILE", ""),
+        help="optional local identity JSONL (messages format) from repo checkout",
+    )
+    ap.add_argument(
         "--candidates-key",
         default=env("CANDIDATES_KEY", ""),
         help="optional R2 key of generated Vidur QA candidates jsonl",
@@ -286,10 +291,16 @@ def main():
     if qa_raw is None:
         print(f"qa_pairs not available (continuing without): {qa_errors}", flush=True)
 
+    identity_key = args.identity_file.strip()
+    identity_raw = None
+    if identity_key:
+        with open(identity_key, "rb") as _identity_f:
+            identity_raw = _identity_f.read()
+
     items = []
     seen = set()
     stats = {}
-    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw), ("qa_pairs", qa_raw), ("generated", gen_raw)):
+    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw), ("qa_pairs", qa_raw), ("generated", gen_raw), ("identity", identity_raw)):
         if raw is None:
             stats[label] = {"records": 0, "usable": 0, "key": None}
             continue
@@ -348,7 +359,7 @@ def main():
         stats[label] = {
             "records": len(records),
             "usable": usable,
-            "key": {"sft": sft_key, "auto_qa": auto_key, "qa_pairs": qa_key, "generated": gen_key}[label],
+            "key": {"sft": sft_key, "auto_qa": auto_key, "qa_pairs": qa_key, "generated": gen_key, "identity": identity_key}[label],
         }
     if not items:
         raise SystemExit("no usable chat examples after conversion")
