@@ -5542,6 +5542,29 @@
       "status": "completed_candidate_not_promoted",
       "successful_steps": 500,
       "tokenizer_sha256": "5ed2caf00f469bb58f8d2566f1793118665cdb841140c0b0dff469ad8091868f"
+    },
+    {
+      "archive_index_sha256": "5c7c8d556584d5771eb2f6f0aa44dfe1601172e377cb1d0737d40b75def04b57",
+      "archive_prefix": "scratch-checkpoints/v1/5a5995b31594a9febc7897fef28276cf120ffa2fd9edbc3352aeb90e0637a157/",
+      "archive_status": "verified_private_r2",
+      "cumulative_successful_steps": 52000,
+      "kernel_ref": "nasven/vishtuti-scratch-52882346230",
+      "manifest_bundle_sha256": "6f77591dfbba3d8872c87fb297e7a125f0fd527a829e3ce4fd95bfcc658ba374",
+      "model_sha256": "b9efc5d0b3a05e1b615a9c15208dbcc53983c7785ec330263428c40e46d08013",
+      "next_segment_cursor": 52000,
+      "parent_manifest_sha256": "58cbb6ade13eacd4d3786be22c1455820b15b2bd30b0c4f77965a2b7d09bf293",
+      "prior_optimizer_steps": 51500,
+      "production_approved": false,
+      "profile": "starter",
+      "resume_manifest_sha256": "5a5995b31594a9febc7897fef28276cf120ffa2fd9edbc3352aeb90e0637a157",
+      "session_start_cursor": 51500,
+      "session_supervised_tokens": 218461,
+      "source_commit": "6fc43be5c5ccc273ff695aad1a67be6e0d41e3ec",
+      "stage_length": 512,
+      "stage_segment_count": 111155,
+      "status": "completed_candidate_not_promoted",
+      "successful_steps": 500,
+      "tokenizer_sha256": "5ed2caf00f469bb58f8d2566f1793118665cdb841140c0b0dff469ad8091868f"
     }
   ],
   "schema": "vishtuti-checkpoint-registry-v1"
