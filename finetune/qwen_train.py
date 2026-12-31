@@ -322,28 +322,29 @@ def main():
     ]
     smoke = []
     model.eval()
+    torch.manual_seed(42)
     for prompt in prompts:
-        enc = tokenizer.apply_chat_template(
-            [{"role": "user", "content": prompt}],
-            tokenize=True,
-            add_generation_prompt=True,
-            return_tensors="pt",
-        )
-        input_ids = enc["input_ids"] if hasattr(enc, "get") else enc
-        if isinstance(input_ids, list):
-            input_ids = torch.tensor(input_ids)
-        input_ids = input_ids.to("cuda")
+        _msgs = [{"role": "user", "content": prompt.rstrip() + " /no_think"}]
+        _ids = chat_ids(tokenizer, _msgs, generation=True)
+        input_ids = torch.tensor([_ids]).to("cuda")
         with torch.no_grad():
             gen = model.generate(
                 input_ids=input_ids,
-                max_new_tokens=96,
-                do_sample=False,
+                max_new_tokens=320,
+                do_sample=True,
+                temperature=0.7,
+                top_p=0.9,
+                repetition_penalty=1.12,
                 pad_token_id=pad_id,
             )
-        answer = tokenizer.decode(
+        _raw = tokenizer.decode(
             gen[0][input_ids.shape[-1]:], skip_special_tokens=True
         )
-        smoke.append({"prompt": prompt, "answer": answer})
+        _ans = _raw
+        while "<think>" in _ans:
+            _pre, _rest = _ans.split("<think>", 1)
+            _ans = _pre + (_rest.split("</think>", 1)[1] if "</think>" in _rest else "")
+        smoke.append({"prompt": prompt, "answer": _ans.strip()})
 
     final_loss = None
     for entry in reversed(trainer.state.log_history):

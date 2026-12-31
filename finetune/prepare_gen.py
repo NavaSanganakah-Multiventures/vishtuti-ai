@@ -21,6 +21,14 @@ TEXT_KEYS = [
     "vidur-niti-clean/vidur_niti_clean.txt",
     "datasets/vidur_niti_clean.txt",
 ]
+OCR_HINDI_KEYS = [
+    "vidur-niti-ocr/vidur_niti_ocr_hindi.txt",
+    "datasets/vidur_niti_ocr_hindi.txt",
+]
+OCR_FULL_KEYS = [
+    "vidur-niti-ocr/vidur_niti_ocr.txt",
+    "datasets/vidur_niti_ocr.txt",
+]
 OCR_KEYS = [
     "vidur-niti-ocr/vidur_niti_ocr.txt",
     "datasets/vidur_niti_ocr_hindi.txt",
@@ -138,7 +146,8 @@ def main():
     ap.add_argument("--owner", default=env("KAGGLE_OWNER", "nasven"))
     ap.add_argument("--out-dir", default="kaggle-genqa-package")
     ap.add_argument("--reports-dir", default="genqa-reports")
-    ap.add_argument("--max-chunks", type=int, default=MAX_CHUNKS)
+    ap.add_argument("--max-chunks", type=int, default=int(env("MAX_CHUNKS", str(MAX_CHUNKS))))
+    ap.add_argument("--skip-chunks", type=int, default=int(env("SKIP_CHUNKS", "0")))
     ap.add_argument(
         "--template",
         default=os.path.join(os.path.dirname(__file__), "gen_qa_kernel.py"),
@@ -146,20 +155,39 @@ def main():
     args = ap.parse_args()
 
     endpoint, bucket = r2_endpoint_bucket()
-    source_key, raw, errors = download_first(endpoint, bucket, TEXT_KEYS)
-    if raw is None:
-        source_key, raw, more = download_first(endpoint, bucket, OCR_KEYS)
-        errors += more
-    if raw is None:
-        raise SystemExit(f"Vidur text not found in R2; tried: {'; '.join(errors)}")
-
-    text = raw.decode("utf-8", errors="strict")
-    chunks = chunk_text(text)
-    truncated = len(chunks) > args.max_chunks
-    if truncated:
-        chunks = chunks[: args.max_chunks]
+    all_chunks = []  # list of (source_key, chunk) in deterministic order
+    per_source = {}
+    all_errors = []
+    for label, keys in (
+        ("clean", TEXT_KEYS),
+        ("ocr_hindi", OCR_HINDI_KEYS),
+        ("ocr", OCR_FULL_KEYS),
+    ):
+        skey, sraw, serrs = download_first(endpoint, bucket, keys)
+        all_errors += serrs
+        if sraw is None:
+            print(f"{label} source unavailable: {serrs}", flush=True)
+            continue
+        stext = sraw.decode("utf-8", errors="strict")
+        schunks = chunk_text(stext)
+        per_source[label] = {
+            "key": skey,
+            "chars": len(stext),
+            "chunks": len(schunks),
+            "sha256": hashlib.sha256(sraw).hexdigest(),
+        }
+        all_chunks.extend((skey, c) for c in schunks)
+    if not all_chunks:
+        raise SystemExit(f"Vidur text not found in R2; tried: {'; '.join(all_errors)}")
+    total_available = len(all_chunks)
+    taken = all_chunks[args.skip_chunks : args.skip_chunks + args.max_chunks]
+    chunks = [c for _k, c in taken]
+    chunk_sources = [k for k, _c in taken]
     if not chunks:
-        raise SystemExit("no usable text chunks after chunking")
+        raise SystemExit("no usable text chunks in selected range")
+    source_key = ",".join(sorted(set(chunk_sources)))
+    raw = b"\n".join(c.encode("utf-8") for c in chunks)
+    text = "\n".join(chunks)
 
     chunks_sha = hashlib.sha256("\n".join(chunks).encode("utf-8")).hexdigest()
     payload = {
@@ -169,6 +197,8 @@ def main():
         "source_sha256": hashlib.sha256(raw).hexdigest(),
         "chunks_sha256": chunks_sha,
         "chunks": chunks,
+        "chunk_sources": chunk_sources,
+        "sources": per_source,
     }
     payload_bytes = json.dumps(
         payload, ensure_ascii=False, sort_keys=True
@@ -216,7 +246,9 @@ def main():
         "source_sha256": hashlib.sha256(raw).hexdigest(),
         "source_chars": len(text),
         "chunk_count": len(chunks),
-        "chunks_truncated": truncated,
+        "total_chunks_available": total_available,
+        "skip_chunks": args.skip_chunks,
+        "sources": per_source,
         "chunks_sha256": chunks_sha,
         "embedded_b64_bytes": len(embedded),
         "source_commit": env("GITHUB_SHA"),

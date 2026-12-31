@@ -147,7 +147,7 @@ def main():
         with torch.no_grad():
             out = model.generate(
                 **inputs,
-                max_new_tokens=512,
+                max_new_tokens=320,
                 do_sample=True,
                 temperature=0.4,
                 top_p=0.9,
@@ -162,10 +162,12 @@ def main():
         if not pairs:
             parse_failures += 1
         csha = chunk_sha(chunk)[:16]
+        chunk_sources = payload.get("chunk_sources") or []
         for q, a in pairs[:2]:
             records.append(
                 {"question": q, "answer": a, "chunk_index": idx,
-                 "chunk_sha256": csha}
+                 "chunk_sha256": csha,
+                 "source_key": chunk_sources[idx] if idx < len(chunk_sources) else None}
             )
         if (idx + 1) % 25 == 0:
             log(f"progress {idx + 1}/{len(chunks)} candidates={len(records)}")

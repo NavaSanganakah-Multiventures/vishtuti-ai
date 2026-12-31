@@ -275,17 +275,22 @@ def main():
         if fresh_auto:
             auto_key, auto_raw, _more = download_first(endpoint, bucket, fresh_auto)
 
-    gen_key = args.candidates_key.strip()
+    gen_keys = [k.strip() for k in args.candidates_key.split(",") if k.strip()]
+    gen_key = ",".join(gen_keys)
     gen_raw = None
-    if gen_key:
-        gen_found, gen_raw, gen_errors = download_first(
-            endpoint, bucket, [gen_key]
-        )
-        if gen_raw is None:
-            raise SystemExit(
-                f"generated candidates key not found: {gen_errors}"
-            )
-        gen_key = gen_found
+    if gen_keys:
+        _parts = []
+        _found_keys = []
+        for _gk in gen_keys:
+            _found, _raw, _errs = download_first(endpoint, bucket, [_gk])
+            if _raw is None:
+                raise SystemExit(
+                    f"generated candidates key not found: {_gk} -> {_errs}"
+                )
+            _parts.append(_raw)
+            _found_keys.append(_found)
+        gen_raw = b"\n".join(_parts)
+        gen_key = ",".join(_found_keys)
 
     qa_key, qa_raw, qa_errors = download_first(endpoint, bucket, QA_PAIRS_KEYS)
     if qa_raw is None:
@@ -346,6 +351,9 @@ def main():
                 _q = item["messages"][0]["content"]
                 _a = item["messages"][1]["content"]
                 if not (10 <= len(_q) <= 400 and 20 <= len(_a) <= 1500):
+                    continue
+                _words = _a.split()
+                if len(_words) >= 8 and len(set(_words)) / len(_words) < 0.5:
                     continue
             _text = item["messages"][0]["content"] + item["messages"][1]["content"]
             if chr(0xFFFD) in _text or _has_arabic(_text):

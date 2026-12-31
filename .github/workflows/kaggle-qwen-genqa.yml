@@ -25,6 +25,16 @@ on:
         type: string
         default: "Qwen/Qwen3-4B"
         required: true
+      skip_chunks:
+        description: "Chunks to skip in deterministic multi-source order"
+        type: string
+        default: "0"
+        required: true
+      max_chunks:
+        description: "Max chunks to generate in this run"
+        type: string
+        default: "220"
+        required: true
       timeout_seconds:
         description: "Kaggle kernel timeout in seconds"
         type: string
@@ -67,6 +77,8 @@ jobs:
         env:
           KAGGLE_OWNER: ${{ vars.KAGGLE_OWNER || 'nasven' }}
           TEACHER_MODEL: ${{ inputs.teacher_model }}
+          SKIP_CHUNKS: ${{ inputs.skip_chunks }}
+          MAX_CHUNKS: ${{ inputs.max_chunks }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_MODEL_BUCKET: ${{ vars.R2_BUCKET || secrets.R2_BUCKET || vars.R2_MODEL_BUCKET || secrets.R2_MODEL_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
