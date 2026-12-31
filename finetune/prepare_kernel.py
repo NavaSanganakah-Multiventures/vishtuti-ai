@@ -336,6 +336,9 @@ def main():
                 _a = item["messages"][1]["content"]
                 if not (10 <= len(_q) <= 400 and 20 <= len(_a) <= 1500):
                     continue
+            _text = item["messages"][0]["content"] + item["messages"][1]["content"]
+            if chr(0xFFFD) in _text or _has_arabic(_text):
+                continue
             key = norm_q(item)
             if key in seen:
                 continue

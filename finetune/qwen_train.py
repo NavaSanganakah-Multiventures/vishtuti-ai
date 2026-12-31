@@ -154,7 +154,7 @@ def main():
         f"dataset_sha256={actual_sha[:16]}...")
     quantize = bool(payload.get("quantize_4bit"))
     is_big = "4B" in base_model.split("/")[-1]
-    learning_rate = 1e-4
+    learning_rate = 1e-4 if quantize else 5e-5
     epochs_used = 5 if quantize else EPOCHS
     train_bs = 2 if quantize else (1 if is_big else 4)
     grad_accum = 8 if quantize else (16 if is_big else 4)
