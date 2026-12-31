@@ -73,21 +73,29 @@ def ensure_transformers():
 
 
 def render_prompt(tokenizer, messages):
+    # Qwen3 soft switch: /no_think in the user turn disables thinking mode
+    # (template kwargs alone did not suppress it in the first baseline run).
+    msgs = [dict(m) for m in messages]
+    if "/no_think" not in msgs[-1]["content"]:
+        msgs[-1] = {
+            **msgs[-1],
+            "content": msgs[-1]["content"].rstrip() + " /no_think",
+        }
     try:
         return tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True,
+            msgs, tokenize=False, add_generation_prompt=True,
             chat_template_kwargs={"enable_thinking": False},
         )
     except Exception:
         pass
     try:
         return tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True,
+            msgs, tokenize=False, add_generation_prompt=True,
             enable_thinking=False,
         )
     except Exception:
         return tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
+            msgs, tokenize=False, add_generation_prompt=True
         )
 
 
@@ -124,7 +132,7 @@ def main():
                 with torch.no_grad():
                     out = model.generate(
                         **inputs,
-                        max_new_tokens=256,
+                        max_new_tokens=384,
                         do_sample=False,
                         pad_token_id=tokenizer.eos_token_id,
                     )
