@@ -230,6 +230,11 @@ def main():
         default=env("QUANTIZE_MODE", "auto"),
         help="4-bit quantization: auto (on for 4B models), on, or off (fp16/bf16 LoRA)",
     )
+    ap.add_argument(
+        "--candidates-key",
+        default=env("CANDIDATES_KEY", ""),
+        help="optional R2 key of generated Vidur QA candidates jsonl",
+    )
     ap.add_argument("--owner", default=env("KAGGLE_OWNER", "nasven"))
     ap.add_argument("--out-dir", default="kaggle-qwen-package")
     ap.add_argument("--reports-dir", default="qwen-reports")
@@ -265,6 +270,18 @@ def main():
         if fresh_auto:
             auto_key, auto_raw, _more = download_first(endpoint, bucket, fresh_auto)
 
+    gen_key = args.candidates_key.strip()
+    gen_raw = None
+    if gen_key:
+        gen_found, gen_raw, gen_errors = download_first(
+            endpoint, bucket, [gen_key]
+        )
+        if gen_raw is None:
+            raise SystemExit(
+                f"generated candidates key not found: {gen_errors}"
+            )
+        gen_key = gen_found
+
     qa_key, qa_raw, qa_errors = download_first(endpoint, bucket, QA_PAIRS_KEYS)
     if qa_raw is None:
         print(f"qa_pairs not available (continuing without): {qa_errors}", flush=True)
@@ -272,7 +289,7 @@ def main():
     items = []
     seen = set()
     stats = {}
-    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw), ("qa_pairs", qa_raw)):
+    for label, raw in (("sft", sft_raw), ("auto_qa", auto_raw), ("qa_pairs", qa_raw), ("generated", gen_raw)):
         if raw is None:
             stats[label] = {"records": 0, "usable": 0, "key": None}
             continue
@@ -296,6 +313,11 @@ def main():
             item = to_messages(rec)
             if item is None:
                 continue
+            if label == "generated":
+                _q = item["messages"][0]["content"]
+                _a = item["messages"][1]["content"]
+                if not (10 <= len(_q) <= 400 and 20 <= len(_a) <= 1500):
+                    continue
             key = norm_q(item)
             if key in seen:
                 continue
@@ -305,7 +327,7 @@ def main():
         stats[label] = {
             "records": len(records),
             "usable": usable,
-            "key": {"sft": sft_key, "auto_qa": auto_key, "qa_pairs": qa_key}[label],
+            "key": {"sft": sft_key, "auto_qa": auto_key, "qa_pairs": qa_key, "generated": gen_key}[label],
         }
     if not items:
         raise SystemExit("no usable chat examples after conversion")
