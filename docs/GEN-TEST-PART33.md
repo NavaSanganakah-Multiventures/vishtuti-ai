@@ -171,3 +171,23 @@ Kernel `nasven/vishtuti-gen-test` v9 (Part33 candidate, 16500 steps):
 Validation 7.59 → 3.78 (Parts 1–33) घटा है (~7.6M supervised tokens),
 पर **generation अभी usable नहीं** — bottleneck data scale/tokenizer
 fertility है, pipeline नहीं। Candidate `not promoted` ही रहेगा।
+
+## Corpus-v3 Part113 पर परीक्षण (2026-12-31)
+
+Kernel `nasven/vishtuti-gen-test` v10 (Part113 candidate, 56500 steps,
+~24.9M supervised tokens ≈ 2.49 करोड़):
+
+- **पहला बड़ा सुधार:** Hindi greedy अब व्याकरण-संगत वाक्य बनाता है —
+  hi-policy: `...हमेशा न्ति केवल के साथ ही साथ ही होती है।` (Part33 के
+  अक्षर-loops के विपरीत पूर्ण वाक्य, हालाँकि आगे `साथ ही` loop);
+  hi-fact: `...प्राप्ति के लिए प्राप्त होती है।` (सार्थक continuation);
+  hi-question/sa-grammar में अभी भी loops (`होती होती...`, `से से...`)।
+- English greedy: `the first of the first...` — अक्षर-loop से शब्द-loop
+  (सुधार, पर अभी भी loop); code: `(((((...` structural fragments।
+- Sampled hi-policy: अर्थहीन पर Devanagari-क्रम स्थिर (पहले जैसा ही)।
+- Fertility अपरिवर्तित: Hindi 1.48, Sanskrit 1.61, English 4.31।
+
+Validation 7.59 → 3.22 (Parts 1–113) घटा है। निष्कर्ष: निष्कर्ष अपरिवर्तित
+— generation **अभी fully usable नहीं** (loops बने हुए हैं), पर
+~2.5 करोड़ tokens पर Hindi में मापने योग्य सुधार स्पष्ट है। Candidate
+`not promoted` ही रहेगा; production `v2.1-pure` है।
