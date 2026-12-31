@@ -134,6 +134,7 @@ def main():
                         **inputs,
                         max_new_tokens=384,
                         do_sample=False,
+                        repetition_penalty=1.12,
                         pad_token_id=tokenizer.eos_token_id,
                     )
                 answer = strip_think(
