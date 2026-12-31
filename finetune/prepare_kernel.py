@@ -308,6 +308,24 @@ def main():
                 f"{len(str(r0.get('output', '')))}",
                 flush=True,
             )
+        _joined = [json.dumps(r, ensure_ascii=False) for r in records]
+
+        def _has_arabic(s):
+            return any(
+                0x0600 <= ord(c) <= 0x06FF
+                or 0x0750 <= ord(c) <= 0x077F
+                or 0xFB50 <= ord(c) <= 0xFDFF
+                or 0xFE70 <= ord(c) <= 0xFEFF
+                for c in s
+            )
+
+        print(
+            f"{label} script_stats arabic="
+            f"{sum(1 for s in _joined if _has_arabic(s))} "
+            f"replacement={sum(1 for s in _joined if chr(0xFFFD) in s)} "
+            f"rare={sum(1 for s in _joined if any(ord(c) > 0x1F000 for c in s))}",
+            flush=True,
+        )
         usable = 0
         for rec in records:
             item = to_messages(rec)
