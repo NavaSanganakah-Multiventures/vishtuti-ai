@@ -88,20 +88,27 @@ def build_prompt(tokenizer, chunk):
     user = (
         FEWSHOT
         + "\nअब इसी शैली में नीचे दिए गए गद्यांश से ठीक 2 प्रश्न-उत्तर बनाइए। "
-        + "प्रश्न गद्यांश पर आधारित हों और उत्तर संक्षेप में, स्पष्ट हिंदी में दें।\n\n"
-        + f"गद्यांश: {chunk}\nप्रश्न:"
+        + "प्रश्न गद्यांश पर आधारित हों और उत्तर संक्षेप में, स्पष्ट हिंदी में दें। "
+        + "प्रश्न: से शुरू करके ठीक 2 जोड़े दीजिए, उसके बाद रुक जाइए। /no_think\n\n"
+        + f"गद्यांश: {chunk}"
     )
     messages = [{"role": "user", "content": user}]
     try:
-        text = tokenizer.apply_chat_template(
+        return tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True,
+            chat_template_kwargs={"enable_thinking": False},
+        )
+    except Exception:
+        pass
+    try:
+        return tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True,
             enable_thinking=False,
         )
-    except TypeError:
-        text = tokenizer.apply_chat_template(
+    except Exception:
+        return tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True
         )
-    return text
 
 
 def main():
@@ -140,7 +147,7 @@ def main():
         with torch.no_grad():
             out = model.generate(
                 **inputs,
-                max_new_tokens=320,
+                max_new_tokens=512,
                 do_sample=True,
                 temperature=0.4,
                 top_p=0.9,
@@ -149,6 +156,8 @@ def main():
         text = tokenizer.decode(
             out[0][inputs["input_ids"].shape[-1]:], skip_special_tokens=True
         )
+        if idx == 0:
+            log(f"SAMPLE0 {text[:600]!r}")
         pairs = parse_qa(text)
         if not pairs:
             parse_failures += 1
